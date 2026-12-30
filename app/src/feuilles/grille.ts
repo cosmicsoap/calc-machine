@@ -1,0 +1,1086 @@
+// Grille d'une feuille : dessin sur un canevas, sélection à la souris et au
+// clavier. Le défilement est celui du navigateur : un élément vide de la taille
+// de la feuille défile, et le canevas reste collé dans la fenêtre.
+//
+// Les couleurs sont celles du mode clair ; en mode sombre, un filtre CSS inverse
+// le canevas, comme la page de Typing Machine.
+
+import {
+  CELL_NUMBER,
+  CELL_TEXT,
+  LAST_COLUMN,
+  LAST_ROW,
+  columnName,
+  fontName,
+  type CellStyle,
+  type MergedCell,
+  type Range,
+  type Workbook,
+} from "../moteur";
+import { Axis } from "./axe";
+
+const HEADER_H = 24;
+const PADDING = 5;
+/** Un point (Excel) vaut 4/3 de pixel. */
+const POINT = 4 / 3;
+/** Hauteur maximale d'un élément qui défile, sûre dans tous les navigateurs. */
+const MAX_SCROLL = 30_000_000;
+/** Colonnes relues à gauche de l'écran, pour les textes qui débordent. */
+const OVERFLOW = 8;
+
+const LIGHT = {
+  page: "#ffffff",
+  ink: "#17181a",
+  grid: "#e0e3e7",
+  header: "#eceff2",
+  headerInk: "#525b66",
+  headerActive: "#d6dfe8",
+  headerFull: "#465a70",
+  line: "#cfd5dc",
+  accent: "#465a70",
+  selection: "rgb(70 90 112 / 0.1)",
+};
+
+/** Mode sombre : couleurs qui donnent, une fois inversées, les gris de
+    l'interface sombre au lieu d'un noir pur. */
+const DARK: typeof LIGHT = {
+  ...LIGHT,
+  page: "#cdd0d3",
+  ink: "#0a0b0c",
+  grid: "#b9bdc2",
+  header: "#dadde0",
+  headerInk: "#3f4650",
+  headerActive: "#b3bfcb",
+  headerFull: "#33475c",
+  line: "#aab0b7",
+  accent: "#2f4256",
+  selection: "rgb(20 45 75 / 0.16)",
+};
+
+let COLORS = LIGHT;
+
+/** Couleurs des plages citées dans la formule en cours. */
+export const REFERENCE_COLORS = ["#1155cc", "#c0392b", "#7b3fa0", "#1e7d46", "#b45f06", "#0b7285"];
+
+type Zone =
+  | { kind: "corner" | "handle" | "cell" }
+  | { kind: "column" | "row" }
+  | { kind: "columnEdge" | "rowEdge"; index: number };
+
+export type Hit = Zone & { row: number; column: number };
+
+export interface GridEvents {
+  /** Sélection changée, à la souris ou au clavier. */
+  onSelect: () => void;
+  /** Contenu, mise en forme ou tailles modifiés. */
+  onChange: () => void;
+  onEdit: () => void;
+  onMenu: (event: MouseEvent, hit: Hit) => void;
+  /** Vrai si le clic sert à citer une plage dans la formule en cours. */
+  onPoint: (range: Range, done: boolean) => boolean;
+  onScroll: () => void;
+  onError: (error: unknown) => void;
+}
+
+export class Grid {
+  private readonly canvas: HTMLCanvasElement;
+  private readonly spacer: HTMLElement;
+  private readonly ctx: CanvasRenderingContext2D;
+  private book!: Workbook;
+  private rows!: Axis;
+  private columns!: Axis;
+  private merged: MergedCell[] = [];
+  private frozenRows = 0;
+  private frozenColumns = 0;
+  private lastRow = 200;
+  private lastColumn = 30;
+  private headerW = 46;
+  private frame = 0;
+  private dpr = 1;
+  zoom = 1;
+  /** Plages citées par la formule en cours, une couleur chacune. */
+  references: Range[] = [];
+  /** Plage copiée, entourée de tirets. */
+  copied: { sheet: number; range: Range } | null = null;
+  private fill: Range | null = null;
+  private guide: { axis: "column" | "row"; position: number } | null = null;
+  /** Position de défilement de chaque feuille. */
+  private readonly scrolls = new WeakMap<Workbook, Map<number, [number, number]>>();
+  private shown: { book: Workbook; id: number } | null = null;
+
+  constructor(
+    readonly scroller: HTMLElement,
+    private readonly events: GridEvents,
+  ) {
+    this.canvas = document.createElement("canvas");
+    this.spacer = document.createElement("div");
+    this.spacer.className = "grid-spacer";
+    this.spacer.append(this.canvas);
+    scroller.append(this.spacer);
+    this.ctx = this.canvas.getContext("2d")!;
+    scroller.addEventListener("scroll", () => {
+      this.growIfNeeded();
+      this.events.onScroll();
+      this.draw();
+    });
+    new ResizeObserver(() => {
+      this.resizeSpacer();
+      this.events.onScroll();
+      this.draw();
+    }).observe(scroller);
+    this.listenMouse();
+    new MutationObserver(() => this.draw()).observe(document.documentElement, { attributeFilter: ["data-theme", "class"] });
+  }
+
+  // --- État ---------------------------------------------------------------------
+
+  get sheet() {
+    return this.book.getSelectedSheet();
+  }
+
+  /** Affiche un classeur, ou une autre feuille du même classeur. */
+  show(book: Workbook, zoom: number) {
+    const id = book.getWorksheetsProperties()[book.getSelectedSheet()].sheet_id;
+    const same = this.shown?.book === book && this.shown.id === id;
+    if (this.shown && !same) this.keepScroll();
+    this.book = book;
+    this.zoom = zoom;
+    this.shown = { book, id };
+    if (!same) {
+      this.references = [];
+      this.fill = null;
+      const end = this.usedCorner();
+      this.lastRow = Math.min(LAST_ROW, Math.max(200, end.row + 100));
+      this.lastColumn = Math.min(LAST_COLUMN, Math.max(30, end.column + 10));
+    }
+    this.reload();
+    if (!same) {
+      const [left, top] = this.scrolls.get(book)?.get(id) ?? [0, 0];
+      this.scroller.scrollLeft = left;
+      this.scroller.scrollTop = top;
+    }
+  }
+
+  private keepScroll() {
+    const { book, id } = this.shown!;
+    if (!this.scrolls.has(book)) this.scrolls.set(book, new Map());
+    this.scrolls.get(book)!.set(id, [this.scroller.scrollLeft, this.scroller.scrollTop]);
+  }
+
+  /** Dernière cellule remplie. Le moteur ne la donne qu'en déplaçant la sélection. */
+  private usedCorner() {
+    const { range, row, column } = this.book.getSelectedView();
+    this.book.onNavigateToSheetCorner(true, false);
+    const end = this.book.getSelectedView();
+    this.book.setSelectedCell(row, column);
+    this.book.setSelectedRange(range[0], range[1], range[2], range[3]);
+    return end;
+  }
+
+  /** Relit les tailles, les fusions et les volets, puis redessine. */
+  reload() {
+    const sheet = this.sheet;
+    this.rows = new Axis(this.book.getRowSizes(sheet), LAST_ROW);
+    this.columns = new Axis(this.book.getColumnSizes(sheet), LAST_COLUMN);
+    this.merged = this.book.getMergedCells(sheet);
+    this.frozenRows = this.book.getFrozenRowsCount(sheet);
+    this.frozenColumns = this.book.getFrozenColumnsCount(sheet);
+    this.resizeSpacer();
+    this.draw();
+  }
+
+  private resizeSpacer() {
+    if (!this.rows) return;
+    this.headerW = this.lastRow > 99_999 ? 66 : this.lastRow > 9_999 ? 58 : 46;
+    const width = (this.headerW + this.columns.start(this.lastColumn + 1)) * this.zoom;
+    const height = (HEADER_H + this.rows.start(this.lastRow + 1)) * this.zoom;
+    this.spacer.style.width = `${Math.min(MAX_SCROLL, width)}px`;
+    this.spacer.style.height = `${Math.min(MAX_SCROLL, height)}px`;
+  }
+
+  /** Allonge la feuille quand on approche du bord. */
+  private growIfNeeded() {
+    const s = this.scroller;
+    let grown = false;
+    if (s.scrollTop + s.clientHeight * 2 > s.scrollHeight && this.lastRow < LAST_ROW) {
+      this.lastRow = Math.min(LAST_ROW, this.lastRow + 200);
+      grown = true;
+    }
+    if (s.scrollLeft + s.clientWidth * 1.5 > s.scrollWidth && this.lastColumn < LAST_COLUMN) {
+      this.lastColumn = Math.min(LAST_COLUMN, this.lastColumn + 20);
+      grown = true;
+    }
+    if (grown) this.resizeSpacer();
+  }
+
+  // --- Géométrie (pixels à 100 %, depuis le coin du canevas) ----------------------
+
+  private get scrollX() {
+    return this.scroller.scrollLeft / this.zoom;
+  }
+
+  private get scrollY() {
+    return this.scroller.scrollTop / this.zoom;
+  }
+
+  private x(column: number) {
+    return this.headerW + this.columns.start(column) - (column > this.frozenColumns ? this.scrollX : 0);
+  }
+
+  private y(row: number) {
+    return HEADER_H + this.rows.start(row) - (row > this.frozenRows ? this.scrollY : 0);
+  }
+
+  private get frozenW() {
+    return this.columns.start(this.frozenColumns + 1);
+  }
+
+  private get frozenH() {
+    return this.rows.start(this.frozenRows + 1);
+  }
+
+  private rect(r: Range) {
+    const x = this.x(r.c1);
+    const y = this.y(r.r1);
+    // Une plage à cheval sur les volets figés s'étire avec le défilement.
+    const right = Math.max(x, this.x(r.c2) + this.columns.sizeOf(r.c2));
+    const bottom = Math.max(y, this.y(r.r2) + this.rows.sizeOf(r.r2));
+    return { x, y, w: right - x, h: bottom - y };
+  }
+
+  mergedAt(row: number, column: number): MergedCell | undefined {
+    return this.merged.find(
+      (m) => row >= m.row && row < m.row + m.height && column >= m.column && column < m.column + m.width,
+    );
+  }
+
+  /** Rectangle d'une cellule à l'écran, en pixels CSS, pour l'éditeur. */
+  cellBox(row: number, column: number) {
+    const m = this.mergedAt(row, column);
+    const range = m
+      ? { r1: m.row, c1: m.column, r2: m.row + m.height - 1, c2: m.column + m.width - 1 }
+      : { r1: row, c1: column, r2: row, c2: column };
+    const { x, y, w, h } = this.rect(range);
+    const z = this.zoom;
+    const hidden =
+      (column > this.frozenColumns && x + w <= this.headerW + this.frozenW) ||
+      (row > this.frozenRows && y + h <= HEADER_H + this.frozenH);
+    return { left: x * z, top: y * z, width: w * z, height: h * z, hidden };
+  }
+
+  /** Fait défiler jusqu'à la cellule. */
+  reveal(row: number, column: number) {
+    if (row + 20 > this.lastRow || column + 5 > this.lastColumn) {
+      this.lastRow = Math.min(LAST_ROW, Math.max(this.lastRow, row + 100));
+      this.lastColumn = Math.min(LAST_COLUMN, Math.max(this.lastColumn, column + 10));
+      this.resizeSpacer();
+    }
+    const s = this.scroller;
+    const z = this.zoom;
+    if (column > this.frozenColumns) {
+      const left = this.columns.start(column) - this.frozenW;
+      const right = this.columns.start(column) + this.columns.sizeOf(column) + this.headerW - s.clientWidth / z;
+      if (this.scrollX > left) s.scrollLeft = left * z;
+      else if (this.scrollX < right) s.scrollLeft = Math.min(left, right) * z;
+    }
+    if (row > this.frozenRows) {
+      const top = this.rows.start(row) - this.frozenH;
+      const bottom = this.rows.start(row) + this.rows.sizeOf(row) + HEADER_H - s.clientHeight / z;
+      if (this.scrollY > top) s.scrollTop = top * z;
+      else if (this.scrollY < bottom) s.scrollTop = Math.min(top, bottom) * z;
+    }
+  }
+
+  private hit(clientX: number, clientY: number): Hit {
+    const box = this.scroller.getBoundingClientRect();
+    const px = (clientX - box.left) / this.zoom;
+    const py = (clientY - box.top) / this.zoom;
+    const cx = px - this.headerW;
+    const cy = py - HEADER_H;
+    const column = this.columns.at(cx < this.frozenW ? Math.max(0, cx) : cx + this.scrollX);
+    const row = this.rows.at(cy < this.frozenH ? Math.max(0, cy) : cy + this.scrollY);
+    const at = { row, column };
+    if (cx < 0 && cy < 0) return { kind: "corner", ...at };
+    const near = 4 / this.zoom;
+    if (cy < 0) {
+      const left = this.x(column);
+      if (px - left < near && column > 1) return { kind: "columnEdge", index: column - 1, ...at };
+      if (left + this.columns.sizeOf(column) - px < near) return { kind: "columnEdge", index: column, ...at };
+      return { kind: "column", ...at };
+    }
+    if (cx < 0) {
+      const top = this.y(row);
+      if (py - top < near && row > 1) return { kind: "rowEdge", index: row - 1, ...at };
+      if (top + this.rows.sizeOf(row) - py < near) return { kind: "rowEdge", index: row, ...at };
+      return { kind: "row", ...at };
+    }
+    const s = this.rect(this.selection);
+    if (Math.abs(px - s.x - s.w) < 6 / this.zoom && Math.abs(py - s.y - s.h) < 6 / this.zoom) {
+      return { kind: "handle", ...at };
+    }
+    return { kind: "cell", ...at };
+  }
+
+  // --- Sélection --------------------------------------------------------------------
+
+  get cursor() {
+    const { row, column } = this.book.getSelectedView();
+    return { row, column };
+  }
+
+  get selection(): Range {
+    const [r1, c1, r2, c2] = this.book.getSelectedView().range;
+    return { r1: Math.min(r1, r2), c1: Math.min(c1, c2), r2: Math.max(r1, r2), c2: Math.max(c1, c2) };
+  }
+
+  /** Agrandit la plage pour ne pas couper une cellule fusionnée. */
+  private withMerged(range: Range): Range {
+    const r = { ...range };
+    if ((r.r1 === 1 && r.r2 === LAST_ROW) || (r.c1 === 1 && r.c2 === LAST_COLUMN)) return r;
+    for (let again = true; again; ) {
+      again = false;
+      for (const m of this.merged) {
+        const r2 = m.row + m.height - 1;
+        const c2 = m.column + m.width - 1;
+        if (m.row > r.r2 || r2 < r.r1 || m.column > r.c2 || c2 < r.c1) continue;
+        if (m.row < r.r1 || r2 > r.r2 || m.column < r.c1 || c2 > r.c2) {
+          r.r1 = Math.min(r.r1, m.row);
+          r.c1 = Math.min(r.c1, m.column);
+          r.r2 = Math.max(r.r2, r2);
+          r.c2 = Math.max(r.c2, c2);
+          again = true;
+        }
+      }
+    }
+    return r;
+  }
+
+  select(row: number, column: number, range?: Range, reveal = true) {
+    const m = this.mergedAt(row, column);
+    const r = m?.row ?? row;
+    const c = m?.column ?? column;
+    const all = this.withMerged(range ?? { r1: r, c1: c, r2: r, c2: c });
+    this.book.setSelectedCell(r, c);
+    this.book.setSelectedRange(all.r1, all.c1, all.r2, all.c2);
+    if (reveal) this.reveal(r, c);
+    this.events.onSelect();
+    this.draw();
+  }
+
+  /** Étend la sélection de la cellule active jusqu'à cette cellule. */
+  extendTo(row: number, column: number, reveal = true) {
+    const { row: r, column: c } = this.cursor;
+    this.select(
+      r,
+      c,
+      { r1: Math.min(r, row), c1: Math.min(c, column), r2: Math.max(r, row), c2: Math.max(c, column) },
+      false,
+    );
+    if (reveal) this.reveal(row, column);
+  }
+
+  private step(axis: Axis, from: number, by: number) {
+    let i = from + by;
+    while (i >= 1 && i <= axis.count && axis.sizeOf(i) === 0) i += Math.sign(by);
+    return i >= 1 && i <= axis.count ? i : from;
+  }
+
+  move(dRow: number, dColumn: number, extend = false) {
+    const { row, column } = this.cursor;
+    if (extend) {
+      // Le coin opposé à la cellule active se déplace.
+      const s = this.selection;
+      const m = this.mergedAt(row, column);
+      const bottom = m ? m.row + m.height - 1 : row;
+      const right = m ? m.column + m.width - 1 : column;
+      const r = s.r2 > bottom ? s.r2 : s.r1;
+      const c = s.c2 > right ? s.c2 : s.c1;
+      this.extendTo(dRow ? this.step(this.rows, r, dRow) : r, dColumn ? this.step(this.columns, c, dColumn) : c);
+      return;
+    }
+    const m = this.mergedAt(row, column);
+    const fromRow = m && dRow > 0 ? m.row + m.height - 1 : row;
+    const fromColumn = m && dColumn > 0 ? m.column + m.width - 1 : column;
+    this.select(
+      dRow ? this.step(this.rows, fromRow, dRow) : row,
+      dColumn ? this.step(this.columns, fromColumn, dColumn) : column,
+    );
+  }
+
+  /** Touches de déplacement. Renvoie vrai si la touche a servi. */
+  key(event: KeyboardEvent): boolean {
+    const { shiftKey: shift } = event;
+    const jump = event.metaKey || event.ctrlKey;
+    if (event.altKey) return false;
+    const arrows: Record<string, [number, number]> = {
+      ArrowUp: [-1, 0],
+      ArrowDown: [1, 0],
+      ArrowLeft: [0, -1],
+      ArrowRight: [0, 1],
+    };
+    const arrow = arrows[event.key];
+    if (arrow && jump) {
+      if (shift) this.book.onExpandSelectedRangeToEdge(event.key);
+      else this.book.onNavigateToEdgeInDirection(event.key);
+      const { row, column } = this.cursor;
+      const s = this.selection;
+      if (shift) this.reveal(s.r2 > row ? s.r2 : s.r1, s.c2 > column ? s.c2 : s.c1);
+      else this.reveal(row, column);
+      this.events.onSelect();
+      this.draw();
+      return true;
+    }
+    if (arrow) {
+      this.move(arrow[0], arrow[1], shift);
+      return true;
+    }
+    const page = Math.max(1, Math.floor((this.scroller.clientHeight / this.zoom - HEADER_H - this.frozenH) / 25) - 1);
+    const { row, column } = this.cursor;
+    const go = (r: number, c: number) => (shift ? this.extendTo(r, c) : this.select(r, c));
+    const s = this.selection;
+    const farRow = shift ? (s.r2 > row ? s.r2 : s.r1) : row;
+    switch (event.key) {
+      case "PageDown":
+        go(Math.min(LAST_ROW, farRow + page), column);
+        return true;
+      case "PageUp":
+        go(Math.max(1, farRow - page), column);
+        return true;
+      case "Home":
+        go(jump ? 1 : row, 1);
+        return true;
+      case "End": {
+        const end = this.usedCorner();
+        go(jump ? end.row : row, end.column);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // --- Souris -------------------------------------------------------------------------
+
+  private listenMouse() {
+    const s = this.scroller;
+    const inScrollbar = (e: MouseEvent) => {
+      const box = s.getBoundingClientRect();
+      return e.clientX - box.left >= s.clientWidth || e.clientY - box.top >= s.clientHeight;
+    };
+    s.addEventListener("mousemove", (e) => {
+      if (e.buttons) return;
+      const { kind } = this.hit(e.clientX, e.clientY);
+      s.style.cursor =
+        kind === "columnEdge" ? "col-resize" : kind === "rowEdge" ? "row-resize" : kind === "handle" ? "crosshair" : "cell";
+    });
+    s.addEventListener("mousedown", (e) => {
+      if (e.button !== 0 || inScrollbar(e)) return;
+      // Garde le clavier dans l'éditeur.
+      e.preventDefault();
+      const hit = this.hit(e.clientX, e.clientY);
+      if (hit.kind === "columnEdge" || hit.kind === "rowEdge") this.dragEdge(e, hit.kind, hit.index);
+      else if (hit.kind === "handle") this.dragFill();
+      else this.dragSelection(e, hit);
+    });
+    s.addEventListener("dblclick", (e) => {
+      if (inScrollbar(e)) return;
+      const hit = this.hit(e.clientX, e.clientY);
+      if (hit.kind === "columnEdge") this.fitColumns(hit.index);
+      else if (hit.kind === "rowEdge") this.fitRows(hit.index);
+      else if (hit.kind === "cell") this.events.onEdit();
+    });
+    s.addEventListener("contextmenu", (e) => {
+      if (inScrollbar(e)) return;
+      e.preventDefault();
+      const hit = this.hit(e.clientX, e.clientY);
+      const r = this.selection;
+      const inside =
+        hit.kind === "column"
+          ? r.r2 === LAST_ROW && hit.column >= r.c1 && hit.column <= r.c2
+          : hit.kind === "row"
+            ? r.c2 === LAST_COLUMN && hit.row >= r.r1 && hit.row <= r.r2
+            : hit.row >= r.r1 && hit.row <= r.r2 && hit.column >= r.c1 && hit.column <= r.c2;
+      if (!inside) this.selectHit(hit, false);
+      this.events.onMenu(e, hit);
+    });
+  }
+
+  /** Suit la souris jusqu'au relâchement, et fait défiler au bord. */
+  private drag(move: (hit: Hit, event: MouseEvent) => void, end: () => void) {
+    let last: MouseEvent | null = null;
+    const follow = () => {
+      if (!last) return;
+      const box = this.scroller.getBoundingClientRect();
+      const dx = last.clientX > box.left + this.scroller.clientWidth ? 1 : last.clientX < box.left ? -1 : 0;
+      const dy = last.clientY > box.top + this.scroller.clientHeight ? 1 : last.clientY < box.top ? -1 : 0;
+      if (dx || dy) this.scroller.scrollBy(dx * 30, dy * 25);
+      if (dx || dy) move(this.hitInside(last), last);
+    };
+    const timer = window.setInterval(follow, 40);
+    const onMove = (e: MouseEvent) => {
+      last = e;
+      move(this.hitInside(e), e);
+    };
+    const onUp = () => {
+      clearInterval(timer);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      end();
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }
+
+  private hitInside(e: MouseEvent): Hit {
+    const box = this.scroller.getBoundingClientRect();
+    return this.hit(
+      Math.max(box.left + 1, Math.min(e.clientX, box.left + this.scroller.clientWidth - 2)),
+      Math.max(box.top + 1, Math.min(e.clientY, box.top + this.scroller.clientHeight - 2)),
+    );
+  }
+
+  private rangeOf(hit: Hit): Range {
+    const { row, column } = hit;
+    if (hit.kind === "corner") return { r1: 1, c1: 1, r2: LAST_ROW, c2: LAST_COLUMN };
+    if (hit.kind === "column") return { r1: 1, c1: column, r2: LAST_ROW, c2: column };
+    if (hit.kind === "row") return { r1: row, c1: 1, r2: row, c2: LAST_COLUMN };
+    return { r1: row, c1: column, r2: row, c2: column };
+  }
+
+  private selectHit(hit: Hit, extend: boolean) {
+    const range = this.rangeOf(hit);
+    if (extend) {
+      const { row, column } = this.cursor;
+      this.select(row, column, union(this.rangeOf({ ...hit, row, column }), range), false);
+    } else this.select(range.r1, range.c1, hit.kind === "cell" ? undefined : range, false);
+  }
+
+  private dragSelection(event: MouseEvent, first: Hit) {
+    const { kind } = first;
+    const start = this.rangeOf(first);
+    // Formule en cours : le clic cite la plage au lieu de changer la sélection.
+    if (this.events.onPoint(start, false)) {
+      let range = start;
+      this.drag(
+        (hit) => {
+          range = union(start, this.rangeOf({ ...hit, kind } as Hit));
+          this.events.onPoint(range, false);
+        },
+        () => this.events.onPoint(range, true),
+      );
+      return;
+    }
+    this.selectHit(first, event.shiftKey);
+    const { row, column } = this.cursor;
+    const anchor = event.shiftKey ? this.rangeOf({ ...first, row, column }) : start;
+    let key = "";
+    this.drag(
+      (hit) => {
+        const range = union(anchor, this.rangeOf({ ...hit, kind } as Hit));
+        const next = JSON.stringify(range);
+        if (next === key) return;
+        key = next;
+        this.select(row, column, range, false);
+      },
+      () => {},
+    );
+  }
+
+  private dragEdge(event: MouseEvent, kind: "columnEdge" | "rowEdge", index: number) {
+    const column = kind === "columnEdge";
+    const axis = column ? this.columns : this.rows;
+    const from = column ? event.clientX : event.clientY;
+    const start = column ? this.x(index) : this.y(index);
+    const size = axis.sizeOf(index);
+    let next = size;
+    this.drag(
+      (_, e) => {
+        next = Math.max(8, Math.round(size + ((column ? e.clientX : e.clientY) - from) / this.zoom));
+        this.guide = { axis: column ? "column" : "row", position: start + next };
+        this.draw();
+      },
+      () => {
+        this.guide = null;
+        if (next !== size) this.resize(column, index, next);
+        else this.draw();
+      },
+    );
+  }
+
+  /** Redimensionne, avec toute la sélection si l'en-tête en fait partie. */
+  private resize(column: boolean, index: number, size: number) {
+    const s = this.selection;
+    const sheet = this.sheet;
+    this.change(() => {
+      if (column) {
+        const all = s.r1 === 1 && s.r2 === LAST_ROW && index >= s.c1 && index <= s.c2;
+        this.book.setColumnsWidth(sheet, all ? s.c1 : index, all ? s.c2 : index, size);
+      } else {
+        const all = s.c1 === 1 && s.c2 === LAST_COLUMN && index >= s.r1 && index <= s.r2;
+        this.book.setRowsHeight(sheet, all ? s.r1 : index, all ? s.r2 : index, size);
+      }
+    });
+  }
+
+  private dragFill() {
+    const source = this.selection;
+    this.drag(
+      (hit) => {
+        const down = Math.max(hit.row - source.r2, source.r1 - hit.row, 0);
+        const across = Math.max(hit.column - source.c2, source.c1 - hit.column, 0);
+        this.fill =
+          !down && !across
+            ? null
+            : down >= across
+              ? { ...source, r1: Math.min(source.r1, hit.row), r2: Math.max(source.r2, hit.row) }
+              : { ...source, c1: Math.min(source.c1, hit.column), c2: Math.max(source.c2, hit.column) };
+        this.draw();
+      },
+      () => {
+        const target = this.fill;
+        this.fill = null;
+        if (!target) return this.draw();
+        const area = {
+          sheet: this.sheet,
+          row: source.r1,
+          column: source.c1,
+          width: source.c2 - source.c1 + 1,
+          height: source.r2 - source.r1 + 1,
+        };
+        this.change(() => {
+          if (target.r2 > source.r2) this.book.autoFillRows(area, target.r2);
+          else if (target.r1 < source.r1) this.book.autoFillRows(area, target.r1);
+          else if (target.c2 > source.c2) this.book.autoFillColumns(area, target.c2);
+          else this.book.autoFillColumns(area, target.c1);
+        });
+        this.select(source.r1, source.c1, target, false);
+      },
+    );
+  }
+
+  /** Modifie le classeur, puis relit et redessine la feuille. */
+  change(action: () => void) {
+    try {
+      action();
+      this.events.onChange();
+    } catch (error) {
+      this.events.onError(error);
+    }
+    this.reload();
+  }
+
+  // --- Ajustement au contenu -----------------------------------------------------------
+
+  fitColumns(index?: number) {
+    const s = this.selection;
+    const inside = index === undefined || (s.r2 === LAST_ROW && index >= s.c1 && index <= s.c2);
+    const from = inside ? s.c1 : index!;
+    const to = Math.min(inside ? s.c2 : index!, this.lastColumn);
+    const sheet = this.sheet;
+    this.change(() => {
+      for (let c = from; c <= to; c++) {
+        let width = 0;
+        // Les 2 000 premières lignes remplies suffisent à choisir une largeur.
+        for (const row of this.book.getRowsWithData(sheet, c).slice(0, 2000)) {
+          const m = this.mergedAt(row, c);
+          if (m && m.width > 1) continue;
+          this.ctx.font = fontOf(this.book.getCellStyle(sheet, row, c).style);
+          for (const line of this.book.getFormattedCellValue(sheet, row, c).split("\n")) {
+            width = Math.max(width, this.ctx.measureText(line).width);
+          }
+        }
+        if (width) this.book.setColumnsWidth(sheet, c, c, Math.ceil(width) + 2 * PADDING + 4);
+      }
+    });
+  }
+
+  /** `grow` : agrandit seulement, sans réduire une hauteur choisie. */
+  fitRows(index?: number, grow = false) {
+    const s = this.selection;
+    const inside = index === undefined || (s.c2 === LAST_COLUMN && index >= s.r1 && index <= s.r2);
+    const from = inside ? s.r1 : index!;
+    const to = Math.min(inside ? s.r2 : index!, this.lastRow);
+    const sheet = this.sheet;
+    this.change(() => {
+      for (let row = from; row <= to; row++) {
+        let height = grow ? this.rows.sizeOf(row) : 25;
+        for (const c of this.book.getColumnsWithData(sheet, row)) {
+          const m = this.mergedAt(row, c);
+          if (m && m.height > 1) continue;
+          const { style } = this.book.getCellStyle(sheet, row, c);
+          this.ctx.font = fontOf(style);
+          const width = this.columns.sizeOf(c) - 2 * PADDING;
+          const lines = this.lines(this.book.getFormattedCellValue(sheet, row, c), style, width);
+          height = Math.max(height, Math.ceil(lines.length * lineHeight(style)) + 6);
+        }
+        if (height !== this.rows.sizeOf(row)) this.book.setRowsHeight(sheet, row, row, height);
+      }
+    });
+  }
+
+  // --- Dessin ---------------------------------------------------------------------------
+
+  draw() {
+    if (this.frame) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      if (this.rows) this.paint();
+    });
+  }
+
+  private paint() {
+    const { ctx, canvas, scroller, zoom } = this;
+    const root = document.documentElement;
+    COLORS = root.dataset.theme === "dark" && !root.classList.contains("page-light") ? DARK : LIGHT;
+    const w = scroller.clientWidth;
+    const h = scroller.clientHeight;
+    this.dpr = window.devicePixelRatio || 1;
+    const pw = Math.round(w * this.dpr);
+    const ph = Math.round(h * this.dpr);
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
+    }
+    const W = w / zoom;
+    const H = h / zoom;
+    ctx.setTransform(this.dpr * zoom, 0, 0, this.dpr * zoom, 0, 0);
+    ctx.fillStyle = COLORS.page;
+    ctx.fillRect(0, 0, W, H);
+
+    const fx = this.headerW + this.frozenW;
+    const fy = HEADER_H + this.frozenH;
+    const c0 = this.columns.at(this.scrollX + this.frozenW);
+    const c1 = this.columns.at(this.scrollX + W - this.headerW);
+    const r0 = this.rows.at(this.scrollY + this.frozenH);
+    const r1 = this.rows.at(this.scrollY + H - HEADER_H);
+    const { frozenRows: fr, frozenColumns: fc } = this;
+    const main = { r1: r0, c1: c0, r2: r1, c2: c1 };
+    this.paintPart(main, fx, fy, W, H);
+    if (fr) this.paintPart({ ...main, r1: 1, r2: fr }, fx, HEADER_H, W, fy);
+    if (fc) this.paintPart({ ...main, c1: 1, c2: fc }, this.headerW, fy, fx, H);
+    if (fr && fc) this.paintPart({ r1: 1, c1: 1, r2: fr, c2: fc }, this.headerW, HEADER_H, fx, fy);
+
+    ctx.fillStyle = "#9aa3ad";
+    if (fr) ctx.fillRect(0, fy - 1, W, 1.5);
+    if (fc) ctx.fillRect(fx - 1, 0, 1.5, H);
+    this.paintHeaders(main, fx, fy, W, H);
+    if (this.guide) {
+      ctx.fillStyle = COLORS.accent;
+      if (this.guide.axis === "column") ctx.fillRect(this.guide.position - 1, 0, 2, H);
+      else ctx.fillRect(0, this.guide.position - 1, W, 2);
+    }
+  }
+
+  /** Dessine un volet : un quart de la fenêtre quand lignes et colonnes sont figées. */
+  private paintPart(part: Range, left: number, top: number, right: number, bottom: number) {
+    if (right <= left || bottom <= top) return;
+    const { ctx, book } = this;
+    const sheet = this.sheet;
+    const lines = book.getShowGridLines(sheet);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, top, right - left, bottom - top);
+    ctx.clip();
+
+    const firstColumn = Math.max(1, part.c1 - OVERFLOW);
+    const width = Math.min(LAST_COLUMN, part.c2 + 1) - firstColumn + 1;
+    const block = book.getCellsBlock(sheet, part.r1, firstColumn, width, part.r2 - part.r1 + 1);
+    const styleOf = (row: number, column: number) =>
+      block.styles[block.style_indices[(row - part.r1) * width + column - firstColumn]].style;
+
+    if (lines) {
+      ctx.fillStyle = COLORS.grid;
+      for (let c = part.c1; c <= part.c2; c++) {
+        const size = this.columns.sizeOf(c);
+        if (size) ctx.fillRect(this.x(c) + size - 1, top, 1, bottom - top);
+      }
+      for (let r = part.r1; r <= part.r2; r++) {
+        const size = this.rows.sizeOf(r);
+        if (size) ctx.fillRect(left, this.y(r) + size - 1, right - left, 1);
+      }
+    }
+    for (const run of block.fills) {
+      if (!run.color) continue;
+      const x = this.x(run.column);
+      const end = run.column + run.width - 1;
+      ctx.fillStyle = run.color;
+      ctx.fillRect(x - 1, this.y(run.row) - 1, this.x(end) + this.columns.sizeOf(end) - x + 1, this.rows.sizeOf(run.row) + 1);
+    }
+
+    const filled = new Set(block.texts.filter((c) => c.text).map((c) => c.row * 32768 + c.column));
+    for (const cell of block.texts) {
+      if (!cell.text || this.mergedAt(cell.row, cell.column)) continue;
+      const h = this.rows.sizeOf(cell.row);
+      const w = this.columns.sizeOf(cell.column);
+      if (!h || !w) continue;
+      const style = styleOf(cell.row, cell.column);
+      const free = (column: number) =>
+        column >= 1 && !filled.has(cell.row * 32768 + column) && !this.mergedAt(cell.row, column);
+      this.paintText(cell.text, style, cell.cell_type, cell.color, this.x(cell.column), this.y(cell.row), w, h, (room) => {
+        // Un texte long déborde sur les cellules vides voisines.
+        let before = 0;
+        let after = 0;
+        for (let c = cell.column + 1; after < room.after && c <= part.c2 + 1 && free(c); c++) after += this.columns.sizeOf(c);
+        for (let c = cell.column - 1; before < room.before && c >= firstColumn && free(c); c--) before += this.columns.sizeOf(c);
+        return { before, after };
+      });
+    }
+    for (let r = part.r1; r <= part.r2; r++) {
+      for (let c = part.c1; c <= part.c2; c++) {
+        const { border } = styleOf(r, c);
+        if (border.top || border.bottom || border.left || border.right) {
+          this.paintBorder(border, this.x(c), this.y(r), this.columns.sizeOf(c), this.rows.sizeOf(r));
+        }
+      }
+    }
+
+    for (const m of this.merged) {
+      const range = { r1: m.row, c1: m.column, r2: m.row + m.height - 1, c2: m.column + m.width - 1 };
+      if (range.r1 > part.r2 || range.r2 < part.r1 || range.c1 > part.c2 || range.c2 < part.c1) continue;
+      const { x, y, w, h } = this.rect(range);
+      const one = book.getCellsBlock(sheet, m.row, m.column, 1, 1);
+      const { style } = one.styles[0];
+      ctx.fillStyle = one.fills[0]?.color || COLORS.page;
+      ctx.fillRect(x, y, w - 1, h - 1);
+      const cell = one.texts[0];
+      if (cell?.text) this.paintText(cell.text, style, cell.cell_type, cell.color, x, y, w, h);
+      this.paintBorder(style.border, x, y, w, h);
+    }
+
+    this.paintSelection();
+    ctx.restore();
+  }
+
+  private color(color: CellStyle["font"]["color"]) {
+    return color === undefined || color === null ? "" : this.book.resolveColor(color);
+  }
+
+  private lines(text: string, style: CellStyle, width: number): string[] {
+    const hard = text.split("\n");
+    if (!style.alignment?.wrap_text) return hard;
+    const out: string[] = [];
+    for (const part of hard) {
+      let line = "";
+      for (const word of part.split(/(?<= )/)) {
+        if (line && this.ctx.measureText((line + word).trimEnd()).width > width) {
+          out.push(line.trimEnd());
+          line = "";
+        }
+        line += word;
+        // Mot plus long que la cellule : coupé.
+        while (line.length > 1 && this.ctx.measureText(line.trimEnd()).width > width) {
+          let n = line.length - 1;
+          while (n > 1 && this.ctx.measureText(line.slice(0, n)).width > width) n--;
+          out.push(line.slice(0, n));
+          line = line.slice(n);
+        }
+      }
+      out.push(line);
+    }
+    return out;
+  }
+
+  private paintText(
+    text: string,
+    style: CellStyle,
+    type: number,
+    formatColor: string | undefined,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    spill?: (room: { before: number; after: number }) => { before: number; after: number },
+  ) {
+    const { ctx } = this;
+    ctx.font = fontOf(style);
+    const inner = w - 2 * PADDING;
+    const lines = this.lines(text, style, inner);
+    const widths = lines.map((line) => ctx.measureText(line).width);
+    const widest = Math.max(...widths);
+    let align = style.alignment?.horizontal ?? "general";
+    if (align === "general") align = type === CELL_NUMBER ? "right" : type === CELL_TEXT ? "left" : "center";
+
+    let clip = { before: 0, after: 0 };
+    if (widest > inner) {
+      if (type === CELL_NUMBER) {
+        // Un nombre coupé serait trompeur.
+        const hash = ctx.measureText("#").width;
+        lines.splice(0, lines.length, "#".repeat(Math.max(1, Math.floor(inner / hash))));
+        widths.splice(0, widths.length, lines[0].length * hash);
+      } else if (spill && !style.alignment?.wrap_text) {
+        const extra = widest - inner;
+        clip = spill(
+          align === "right"
+            ? { before: extra, after: 0 }
+            : align === "center"
+              ? { before: extra / 2, after: extra / 2 }
+              : { before: 0, after: extra },
+        );
+      }
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x - clip.before, y, w + clip.before + clip.after - 1, h - 1);
+    ctx.clip();
+    // Efface le quadrillage sous un texte qui déborde.
+    if (clip.after || clip.before) {
+      ctx.fillStyle = COLORS.page;
+      const first = x - clip.before;
+      const end = align === "right" ? x : Math.min(x + w + clip.after, x + PADDING + widest + 2);
+      if (clip.after) ctx.fillRect(x + w - 1, y, Math.max(0, end - x - w + 1), h - 1);
+      if (clip.before) ctx.fillRect(first, y, clip.before, h - 1);
+    }
+    ctx.fillStyle = formatColor || this.color(style.font.color) || COLORS.ink;
+    ctx.textBaseline = "alphabetic";
+    const step = lineHeight(style);
+    const size = style.font.sz * POINT;
+    const total = lines.length * step;
+    const vertical = style.alignment?.vertical ?? "bottom";
+    let ty = vertical === "top" ? y + 3 : vertical === "center" ? y + (h - total) / 2 : y + h - total - 3;
+    lines.forEach((line, i) => {
+      const tw = widths[i];
+      const tx = align === "right" ? x + w - PADDING - tw : align === "center" ? x + (w - tw) / 2 : x + PADDING;
+      const base = ty + step / 2 + size * 0.35;
+      ctx.fillText(line, tx, base);
+      const thick = Math.max(1, size / 14);
+      if (style.font.u) ctx.fillRect(tx, base + size * 0.12, tw, thick);
+      if (style.font.strike) ctx.fillRect(tx, base - size * 0.28, tw, thick);
+      ty += step;
+    });
+    ctx.restore();
+  }
+
+  private paintBorder(border: CellStyle["border"], x: number, y: number, w: number, h: number) {
+    const { ctx } = this;
+    const side = (item: typeof border.top, x1: number, y1: number, x2: number, y2: number) => {
+      if (!item) return;
+      const wide = item.style === "thick" ? 3 : item.style.startsWith("medium") || item.style === "double" ? 2 : 1;
+      ctx.strokeStyle = this.color(item.color) || "#000000";
+      ctx.lineWidth = wide;
+      ctx.setLineDash(item.style === "dotted" ? [1, 2] : item.style.includes("dash") ? [4, 3] : []);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    };
+    const l = x - 0.5;
+    const r = x + w - 0.5;
+    const t = y - 0.5;
+    const b = y + h - 0.5;
+    side(border.top, l, t, r, t);
+    side(border.bottom, l, b, r, b);
+    side(border.left, l, t, l, b);
+    side(border.right, r, t, r, b);
+  }
+
+  private outline(range: Range, color: string, width: number, dash: number[] = []) {
+    const { ctx } = this;
+    const { x, y, w, h } = this.rect(range);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.setLineDash(dash);
+    ctx.strokeRect(x - 0.5, y - 0.5, w, h);
+    ctx.setLineDash([]);
+  }
+
+  private paintSelection() {
+    const { ctx } = this;
+    const s = this.selection;
+    const { row, column } = this.cursor;
+    const m = this.mergedAt(row, column);
+    const active = m
+      ? { r1: m.row, c1: m.column, r2: m.row + m.height - 1, c2: m.column + m.width - 1 }
+      : { r1: row, c1: column, r2: row, c2: column };
+    const all = this.rect(s);
+    if (JSON.stringify(s) !== JSON.stringify(active)) {
+      // La cellule active reste claire au milieu de la plage.
+      const a = this.rect(active);
+      ctx.fillStyle = COLORS.selection;
+      ctx.beginPath();
+      ctx.rect(all.x, all.y, all.w, all.h);
+      ctx.rect(a.x, a.y, a.w, a.h);
+      ctx.fill("evenodd");
+      this.outline(s, COLORS.accent, 1);
+    }
+    this.references.forEach((range, i) => {
+      const color = REFERENCE_COLORS[i % REFERENCE_COLORS.length];
+      const r = this.rect(range);
+      ctx.globalAlpha = 0.08;
+      ctx.fillStyle = color;
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+      ctx.globalAlpha = 1;
+      this.outline(range, color, 1.5);
+    });
+    if (this.copied?.sheet === this.sheet) this.outline(this.copied.range, COLORS.accent, 1.5, [5, 3]);
+    if (this.fill) this.outline(this.fill, COLORS.accent, 1, [3, 2]);
+    this.outline(active, COLORS.accent, 2);
+    ctx.fillStyle = COLORS.page;
+    ctx.fillRect(all.x + all.w - 5, all.y + all.h - 5, 9, 9);
+    ctx.fillStyle = COLORS.accent;
+    ctx.fillRect(all.x + all.w - 4, all.y + all.h - 4, 7, 7);
+  }
+
+  private paintHeaders(main: Range, fx: number, fy: number, W: number, H: number) {
+    const { ctx, headerW } = this;
+    const s = this.selection;
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "center";
+    const fullColumns = s.r1 === 1 && s.r2 === LAST_ROW;
+    const fullRows = s.c1 === 1 && s.c2 === LAST_COLUMN;
+    const cell = (label: string, x: number, y: number, w: number, h: number, on: boolean, full: boolean) => {
+      ctx.fillStyle = full ? COLORS.headerFull : on ? COLORS.headerActive : COLORS.header;
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = COLORS.line;
+      ctx.fillRect(x + w - 1, y, 1, h);
+      ctx.fillRect(x, y + h - 1, w, 1);
+      ctx.fillStyle = full ? COLORS.page : on ? COLORS.ink : COLORS.headerInk;
+      ctx.font = `${on || full ? 500 : 400} 12px ${UI_FONT}`;
+      ctx.fillText(label, x + w / 2, y + h / 2 + 0.5);
+    };
+    const strip = (from: number, to: number, columns: boolean, start: number, end: number) => {
+      ctx.save();
+      ctx.beginPath();
+      if (columns) ctx.rect(start, 0, end - start, HEADER_H);
+      else ctx.rect(0, start, headerW, end - start);
+      ctx.clip();
+      for (let i = from; i <= to; i++) {
+        const size = (columns ? this.columns : this.rows).sizeOf(i);
+        if (!size) continue;
+        if (columns) cell(columnName(i), this.x(i), 0, size, HEADER_H, i >= s.c1 && i <= s.c2, fullColumns && i >= s.c1 && i <= s.c2);
+        else cell(String(i), 0, this.y(i), headerW, size, i >= s.r1 && i <= s.r2, fullRows && i >= s.r1 && i <= s.r2);
+      }
+      ctx.restore();
+    };
+    strip(main.c1, main.c2, true, fx, W);
+    strip(main.r1, main.r2, false, fy, H);
+    if (this.frozenColumns) strip(1, this.frozenColumns, true, headerW, fx);
+    if (this.frozenRows) strip(1, this.frozenRows, false, HEADER_H, fy);
+    ctx.textAlign = "left";
+    ctx.fillStyle = COLORS.header;
+    ctx.fillRect(0, 0, headerW, HEADER_H);
+    ctx.fillStyle = COLORS.line;
+    ctx.fillRect(headerW - 1, 0, 1, HEADER_H);
+    ctx.fillRect(0, HEADER_H - 1, headerW, 1);
+  }
+}
+
+const UI_FONT = '-apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", sans-serif';
+
+/** Police d'une cellule, au format CSS. Lexend normal est affiché en Light. */
+export function fontOf(style: CellStyle, zoom = 1): string {
+  const { b, i, sz, name } = style.font;
+  const family = fontName(name);
+  const weight = b ? 600 : family === "Lexend" ? 300 : 400;
+  return `${i ? "italic " : ""}${weight} ${sz * POINT * zoom}px "${family.replace(/"/g, "")}", ${UI_FONT}`;
+}
+
+export const lineHeight = (style: CellStyle) => style.font.sz * POINT * 1.25;
+
+const union = (a: Range, b: Range): Range => ({
+  r1: Math.min(a.r1, b.r1),
+  c1: Math.min(a.c1, b.c1),
+  r2: Math.max(a.r2, b.r2),
+  c2: Math.max(a.c2, b.c2),
+});

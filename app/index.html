@@ -1,0 +1,113 @@
+<!doctype html>
+<!-- Structure de la fenêtre : en-tête (classeurs ouverts, menus, barre
+     d'outils), barre de formule, panneau des feuilles, grille.
+
+     Même organisation que Typing Machine. Boutons de la barre d'outils :
+     data-action (action, voir main.ts) et data-icon (icône, voir icons.ts). -->
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Calc machine</title>
+    <link rel="stylesheet" href="/src/commun/styles.css" />
+    <link rel="stylesheet" href="/src/feuilles/feuilles.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="doc-bar">
+        <div id="doc-tabs" class="doc-tabs" role="tablist" aria-label="Classeurs ouverts"></div>
+        <button type="button" id="doc-new" class="doc-new" title="Nouveau classeur (⌘N)" aria-label="Nouveau classeur">+</button>
+      </div>
+      <div class="title-row">
+        <span class="logo" data-icon="doc"></span>
+        <div class="title-block">
+          <div class="title-line">
+            <span id="file-name" class="file-name">Sans titre</span>
+            <span id="save-status" class="save-status" role="status"></span>
+          </div>
+          <nav class="menubar" id="menubar" aria-label="Menus"></nav>
+        </div>
+      </div>
+      <div class="toolbar" id="toolbar" role="toolbar" aria-label="Mise en forme">
+        <button data-action="undo" data-icon="undo" title="Annuler (⌘Z)"></button>
+        <button data-action="redo" data-icon="redo" title="Rétablir (⇧⌘Z)"></button>
+        <select id="zoom" title="Zoom">
+          <option value="0.5">50 %</option>
+          <option value="0.75">75 %</option>
+          <option value="0.9">90 %</option>
+          <option value="1" selected>100 %</option>
+          <option value="1.25">125 %</option>
+          <option value="1.5">150 %</option>
+          <option value="2">200 %</option>
+        </select>
+        <span class="sep"></span>
+        <button data-action="euro" class="text" title="Format euro">€</button>
+        <button data-action="percent" class="text" title="Format pourcentage">%</button>
+        <button data-action="fewerDecimals" class="text" title="Retirer une décimale">,0←</button>
+        <button data-action="moreDecimals" class="text" title="Ajouter une décimale">,00→</button>
+        <button data-action="numberMenu" class="text" title="Autres formats de nombre">123 ▾</button>
+        <span class="sep"></span>
+        <button type="button" data-action="fontMenu" class="font-button" title="Police"><span id="font-name">Lexend</span><span class="arrow">▾</span></button>
+        <span class="sep"></span>
+        <span class="font-size" title="Taille du texte">
+          <button data-action="sizeDown" data-icon="minus" title="Diminuer la taille"></button>
+          <input id="font-size" type="text" inputmode="numeric" autocomplete="off" aria-label="Taille du texte" />
+          <button data-action="sizeUp" data-icon="plus" title="Augmenter la taille"></button>
+        </span>
+        <span class="sep"></span>
+        <button data-action="bold" data-icon="bold" title="Gras (⌘B)"></button>
+        <button data-action="italic" data-icon="italic" title="Italique (⌘I)"></button>
+        <button data-action="underline" data-icon="underline" title="Souligné (⌘U)"></button>
+        <label class="color" title="Couleur du texte">
+          <span data-icon="textColor"></span>
+          <input type="color" id="text-color" value="#c0392b" />
+        </label>
+        <label class="color" title="Couleur de remplissage">
+          <span data-icon="highlight"></span>
+          <input type="color" id="fill-color" value="#fff3a3" />
+        </label>
+        <button data-action="borderMenu" data-icon="borders" title="Bordures"></button>
+        <button data-action="merge" data-icon="merge" title="Fusionner les cellules, ou les séparer"></button>
+        <span class="sep"></span>
+        <button data-action="alignLeft" data-icon="alignLeft" title="Aligner à gauche"></button>
+        <button data-action="alignCenter" data-icon="alignCenter" title="Centrer"></button>
+        <button data-action="alignRight" data-icon="alignRight" title="Aligner à droite"></button>
+        <button data-action="wrap" data-icon="wrap" title="Retour à la ligne dans la cellule"></button>
+        <span class="sep"></span>
+        <button data-action="sum" data-icon="sum" title="Somme"></button>
+        <button data-action="clearFormat" data-icon="clearFormat" title="Effacer la mise en forme (⌘\)"></button>
+      </div>
+      <div class="formula-row">
+        <input id="name-box" class="name-box" aria-label="Cellule ou plage" title="Aller à une cellule ou à une plage" autocomplete="off" spellcheck="false" />
+        <span class="fx" aria-hidden="true">fx</span>
+        <textarea id="formula" class="formula" rows="1" aria-label="Contenu de la cellule" spellcheck="false"></textarea>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="side-panel" id="side-panel">
+        <div class="panel-head">
+          <button class="round" id="panel-hide" data-icon="back" title="Masquer les feuilles (⇧⌘O)"></button>
+        </div>
+        <div class="panel-title">
+          <h2>Feuilles du classeur</h2>
+          <button class="round" id="sheet-add" data-icon="plus" title="Ajouter une feuille"></button>
+        </div>
+        <ul class="tab-tree" id="sheet-list" role="tablist" aria-label="Feuilles" aria-orientation="vertical"></ul>
+      </aside>
+      <button class="panel-show" id="panel-show" data-icon="panel" title="Afficher les feuilles (⇧⌘O)" hidden></button>
+      <main class="grid-frame">
+        <div class="grid" id="grid"></div>
+      </main>
+    </div>
+
+    <dialog id="message">
+      <form method="dialog">
+        <h2 id="message-title"></h2>
+        <div id="message-body"></div>
+        <menu id="message-buttons"></menu>
+      </form>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

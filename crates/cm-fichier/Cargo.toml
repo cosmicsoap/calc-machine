@@ -1,0 +1,12 @@
+[package]
+name = "cm-fichier"
+description = "Format .calc : une base SQLite qui contient le classeur"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+cm-io-xlsx.workspace = true
+ironcalc_base.workspace = true
+rusqlite.workspace = true
+thiserror.workspace = true

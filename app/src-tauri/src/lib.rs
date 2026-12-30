@@ -1,0 +1,126 @@
+//! Application Tauri : commandes appelées par l'interface.
+//!
+//! Le classeur circule en binaire (forme du moteur IronCalc), sans passer par
+//! JSON : corps brut de la requête à l'enregistrement, réponse brute à
+//! l'ouverture.
+
+mod brouillons;
+
+use std::path::Path;
+
+use serde::Serialize;
+use tauri::ipc::{InvokeBody, Request, Response};
+
+/// En-tête de la réponse d'ouverture.
+#[derive(Serialize)]
+struct Ouverture {
+    /// Vrai pour un fichier Excel : l'interface en fait une copie .calc.
+    importe: bool,
+    /// Ce qui n'est pas repris du fichier d'origine.
+    pertes: Vec<String>,
+}
+
+fn est_excel(chemin: &Path) -> bool {
+    chemin
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("xlsx") || e.eq_ignore_ascii_case("xlsm"))
+}
+
+/// Ouvre un .calc ou un fichier Excel. Réponse : longueur de l'en-tête JSON
+/// (4 octets, petit-boutiste), en-tête, puis classeur.
+#[tauri::command(async)]
+fn ouvrir(chemin: String, fuseau: String) -> Result<Response, String> {
+    let fichier = Path::new(&chemin);
+    let (entete, octets) = if est_excel(fichier) {
+        let contenu = std::fs::read(fichier).map_err(|e| e.to_string())?;
+        let nom = fichier.file_stem().unwrap_or_default().to_string_lossy();
+        let import = cm_io_xlsx::importer(&contenu, &nom, &fuseau).map_err(|e| e.to_string())?;
+        (
+            Ouverture {
+                importe: true,
+                pertes: import.pertes,
+            },
+            import.octets,
+        )
+    } else {
+        let octets = cm_fichier::lire(fichier).map_err(|e| e.to_string())?;
+        (
+            Ouverture {
+                importe: false,
+                pertes: Vec::new(),
+            },
+            octets,
+        )
+    };
+    let entete = serde_json::to_vec(&entete).map_err(|e| e.to_string())?;
+    let mut reponse = (entete.len() as u32).to_le_bytes().to_vec();
+    reponse.extend(entete);
+    reponse.extend(octets);
+    Ok(Response::new(reponse))
+}
+
+/// Enregistre le classeur du corps de la requête. L'extension du chemin
+/// (en-tête « chemin », encodé comme une adresse web) décide du format.
+#[tauri::command(async)]
+fn enregistrer(requete: Request<'_>) -> Result<(), String> {
+    let InvokeBody::Raw(octets) = requete.body() else {
+        return Err("Classeur absent de la demande".into());
+    };
+    let chemin = requete
+        .headers()
+        .get("chemin")
+        .and_then(|v| v.to_str().ok())
+        .and_then(decoder)
+        .ok_or("Chemin du fichier absent")?;
+    let chemin = Path::new(&chemin);
+    if est_excel(chemin) {
+        let excel = cm_io_xlsx::exporter(octets).map_err(|e| e.to_string())?;
+        std::fs::write(chemin, excel).map_err(|e| e.to_string())
+    } else {
+        cm_fichier::enregistrer(chemin, octets).map_err(|e| e.to_string())
+    }
+}
+
+/// Décode un texte produit par encodeURIComponent.
+fn decoder(texte: &str) -> Option<String> {
+    let mut octets = Vec::with_capacity(texte.len());
+    let mut reste = texte.bytes();
+    while let Some(o) = reste.next() {
+        if o == b'%' {
+            let paire = [reste.next()?, reste.next()?];
+            octets.push(u8::from_str_radix(std::str::from_utf8(&paire).ok()?, 16).ok()?);
+        } else {
+            octets.push(o);
+        }
+    }
+    String::from_utf8(octets).ok()
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            ouvrir,
+            enregistrer,
+            brouillons::nouveau_brouillon,
+            brouillons::retirer_brouillon,
+            brouillons::fichier_present,
+        ])
+        .run(tauri::generate_context!())
+        .expect("Calc machine n'a pas pu démarrer");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decoder;
+
+    #[test]
+    fn decode_les_chemins() {
+        assert_eq!(
+            decoder("%2FUsers%2Fmoi%2FBudget%20%C3%A9t%C3%A9.calc").as_deref(),
+            Some("/Users/moi/Budget été.calc")
+        );
+        assert_eq!(decoder("%2"), None);
+    }
+}

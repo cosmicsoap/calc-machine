@@ -1,0 +1,12 @@
+[package]
+name = "cm-io-xlsx"
+description = "Lecture et écriture Excel (.xlsx), avec la liste de ce qui n'est pas repris"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ironcalc.workspace = true
+ironcalc_base.workspace = true
+thiserror.workspace = true
+zip.workspace = true

@@ -1,0 +1,838 @@
+// Point d'entrée : relie la grille, la saisie, le panneau des feuilles, les
+// menus et la barre d'outils au classeur ouvert.
+
+import { BorderType, BorderStyle } from "@ironcalc/wasm";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+
+import { ICONS } from "./commun/icons";
+import { SEP, closeMenus, popup, setupMenubar, type MenuItem } from "./commun/menus";
+import { isMac, localizeShortcutTitles } from "./commun/platform";
+import { THEME_LABELS, initTheme, keepPageLight, setKeepPageLight, setTheme, themeChoice } from "./commun/theme";
+import * as docs from "./documents";
+import { Grid, type Hit } from "./feuilles/grille";
+import { SheetPanel } from "./feuilles/panneau";
+import { Editor } from "./feuilles/saisie";
+import * as files from "./fichiers";
+import {
+  LAST_COLUMN,
+  LAST_ROW,
+  changeDecimals,
+  columnName,
+  fontName,
+  loadEngine,
+  rangeName,
+  toArea,
+  type Range,
+} from "./moteur";
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+initTheme();
+document.querySelectorAll<HTMLElement>("[data-icon]").forEach((el) => {
+  el.innerHTML = ICONS[el.dataset.icon!] + el.innerHTML;
+});
+localizeShortcutTitles();
+
+await Promise.all([loadEngine(), document.fonts.load('300 16px "Lexend"'), document.fonts.load('600 16px "Lexend"')]);
+
+const book = () => docs.activeDoc().workbook;
+
+// --- Grille, saisie, panneau ----------------------------------------------------------
+
+const grid: Grid = new Grid($("grid"), {
+  onSelect: () => {
+    editor.update();
+    updateToolbar();
+  },
+  onChange: () => {
+    grid.copied = null;
+    docs.changed();
+    editor.update();
+    updateToolbar();
+  },
+  onEdit: () => editor.open(),
+  onMenu: (event, hit) => gridMenu(event, hit),
+  onPoint: (range, done) => editor.point(range, done),
+  onScroll: () => editor.place(),
+  onError: showError,
+});
+const editor: Editor = new Editor(grid, $("formula"), $("name-box"), book);
+const panel = new SheetPanel($("sheet-list"), {
+  book,
+  leave: () => editor.commit(),
+  onShow: () => refresh(),
+  onChange: () => docs.changed(),
+  onError: showError,
+  confirmDelete: async (name) =>
+    (await ask(`Supprimer « ${name} » ?`, "Vous pourrez encore annuler avec Édition > Annuler.", [
+      ["", "Garder"],
+      ["yes", "Supprimer"],
+    ])) === "yes",
+});
+
+/** Affiche le classeur et la feuille ouverts. */
+function refresh() {
+  grid.show(book(), docs.activeDoc().zoom);
+  panel.render();
+  editor.update();
+  updateToolbar();
+}
+
+$("grid").addEventListener("mouseup", () => editor.focus());
+
+// --- Fenêtres --------------------------------------------------------------------------
+
+type Body = string | HTMLElement[];
+
+/** Boîte de dialogue. Renvoie la valeur du bouton, vide si on ferme. */
+function ask(title: string, body: Body, buttons: [string, string][]): Promise<string> {
+  const dialog = $<HTMLDialogElement>("message");
+  $("message-title").textContent = title;
+  const parts = typeof body === "string" ? [Object.assign(document.createElement("p"), { textContent: body })] : body;
+  $("message-body").replaceChildren(...parts);
+  $("message-buttons").replaceChildren(
+    ...buttons.map(([value, label], i) => {
+      const button = document.createElement("button");
+      button.value = value;
+      button.textContent = label;
+      if (i === buttons.length - 1) button.className = "primary";
+      return button;
+    }),
+  );
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise((resolve) => {
+    dialog.addEventListener(
+      "close",
+      () => {
+        editor.focus();
+        resolve(dialog.returnValue);
+      },
+      { once: true },
+    );
+  });
+}
+
+function showError(error: unknown) {
+  void ask("Action impossible", String(error instanceof Error ? error.message : error), [["", "OK"]]);
+}
+
+// --- Classeurs ---------------------------------------------------------------------------
+
+async function openFile() {
+  if (!editor.commit()) return;
+  const path = await files.askOpen();
+  if (path) await openPath(path);
+}
+
+async function openPath(path: string) {
+  try {
+    const { doc, imported, lost } = await docs.openPath(path);
+    refresh();
+    if (!imported) return;
+    const p = (text: string) => Object.assign(document.createElement("p"), { textContent: text });
+    const body: HTMLElement[] = [p(`Vous travaillez sur une copie de « ${doc.name} ». Le fichier Excel d'origine ne sera pas modifié.`)];
+    if (lost.length) {
+      const list = document.createElement("ul");
+      list.append(...lost.map((text) => Object.assign(document.createElement("li"), { textContent: text })));
+      body.push(p("Ces éléments ne sont pas repris dans la copie :"), list);
+    }
+    await ask("Classeur Excel ouvert", body, [["", "OK"]]);
+  } catch (error) {
+    showError(error);
+  }
+}
+
+async function saveNow() {
+  if (!editor.commit()) return;
+  const doc = docs.activeDoc();
+  if (doc.draft) return saveAs();
+  await docs.save(doc);
+  if (doc.state === "error") showError(doc.error);
+}
+
+async function saveAs(): Promise<boolean> {
+  if (!editor.commit()) return false;
+  const doc = docs.activeDoc();
+  const path = await files.askSave(doc.name);
+  if (!path) return false;
+  try {
+    await docs.saveAs(doc, path);
+    return true;
+  } catch (error) {
+    showError(error);
+    return false;
+  }
+}
+
+async function exportExcel() {
+  if (!editor.commit()) return;
+  const doc = docs.activeDoc();
+  const path = await files.askExport(doc.name);
+  if (!path) return;
+  try {
+    await files.write(path, doc.workbook.toBytes());
+  } catch (error) {
+    showError(error);
+  }
+}
+
+async function closeDoc(doc = docs.activeDoc()) {
+  if (!editor.commit()) return;
+  let discard = false;
+  if (!docs.canCloseSilently(doc)) {
+    docs.activate(doc);
+    refresh();
+    const answer = await ask(
+      `Garder « ${doc.name} » ?`,
+      "Ce classeur n'a pas encore de fichier. Sans enregistrement, son contenu sera supprimé.",
+      [
+        ["", "Annuler"],
+        ["discard", "Supprimer"],
+        ["save", "Enregistrer…"],
+      ],
+    );
+    if (!answer) return;
+    if (answer === "save") {
+      if (!(await saveAs())) return;
+    } else discard = true;
+  }
+  try {
+    await docs.closeDoc(doc, discard);
+  } catch (error) {
+    showError(error);
+  }
+  refresh();
+}
+
+function switchTo(doc: docs.Doc) {
+  if (doc === docs.activeDoc() || !editor.commit()) return;
+  docs.activate(doc);
+  refresh();
+}
+
+function newDoc() {
+  if (!editor.commit()) return;
+  docs.newDoc();
+  refresh();
+  editor.focus();
+}
+
+function renderDocs() {
+  const active = docs.activeDoc();
+  $("doc-tabs").replaceChildren(
+    ...docs.docs.map((doc) => {
+      const tab = document.createElement("div");
+      tab.className = "doc-tab";
+      tab.classList.toggle("active", doc === active);
+      tab.classList.toggle("unsaved", doc.state === "error");
+      tab.role = "tab";
+      tab.tabIndex = 0;
+      tab.title = doc.draft ? doc.name : doc.path;
+      tab.setAttribute("aria-selected", String(doc === active));
+      const name = document.createElement("span");
+      name.className = "doc-tab-name";
+      name.textContent = doc.name;
+      const close = document.createElement("button");
+      close.type = "button";
+      close.className = "doc-tab-close";
+      close.title = "Fermer (⌘W)";
+      close.ariaLabel = `Fermer ${doc.name}`;
+      close.textContent = "×";
+      close.addEventListener("click", (e) => {
+        e.stopPropagation();
+        void closeDoc(doc);
+      });
+      tab.addEventListener("click", () => switchTo(doc));
+      tab.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && e.target === tab) switchTo(doc);
+      });
+      tab.append(name, close);
+      return tab;
+    }),
+  );
+  localizeShortcutTitles($("doc-tabs"));
+  $("file-name").textContent = active.name;
+  const status = $("save-status");
+  status.title = active.error;
+  status.textContent =
+    active.state === "error"
+      ? "Échec de l'enregistrement"
+      : active.state === "saving"
+        ? "Enregistrement…"
+        : active.draft
+          ? active.version
+            ? "Brouillon conservé sur cet ordinateur"
+            : ""
+          : "Enregistré";
+  document.title = `${active.name} – Calc machine`;
+}
+
+// --- Mise en forme -------------------------------------------------------------------------
+
+const area = (range: Range = grid.selection) => toArea(grid.sheet, range);
+
+const setStyle = (path: string, value: string) => grid.change(() => book().updateRangeStyle(area(), path, value));
+
+const activeStyle = () => {
+  const { row, column } = grid.cursor;
+  return book().getCellStyle(grid.sheet, row, column).style;
+};
+
+const toggle = (path: "font.b" | "font.i" | "font.u" | "font.strike") => {
+  const font = activeStyle().font;
+  setStyle(path, String(!font[path.slice(5) as "b" | "i" | "u" | "strike"]));
+};
+
+const align = (value: "left" | "center" | "right") =>
+  setStyle("alignment.horizontal", activeStyle().alignment?.horizontal === value ? "general" : value);
+
+function wrap() {
+  setStyle("alignment.wrap_text", String(!activeStyle().alignment?.wrap_text));
+  grid.fitRows(undefined, true);
+}
+
+const setSize = (size: number) => {
+  if (!Number.isFinite(size)) return;
+  setStyle("font.size", String(Math.max(6, Math.min(96, Math.round(size)))));
+  grid.fitRows(undefined, true);
+};
+
+const NUMBER_FORMATS: [string, string, string][] = [
+  ["Automatique", "general", ""],
+  ["Nombre", "#,##0.00", "1 234,50"],
+  ["Nombre entier", "#,##0", "1 235"],
+  ["Pourcentage", "0.00%", "12,50 %"],
+  ["Euro", '#,##0.00" €"', "1 234,50 €"],
+  ["Dollar", '"$"#,##0.00', "$1 234,50"],
+  ["Date", "dd/mm/yyyy", "31/12/2026"],
+  ["Date longue", "d mmmm yyyy", "31 décembre 2026"],
+  ["Heure", "hh:mm", "14:30"],
+  ["Texte", "@", ""],
+];
+
+const numberItems = (): MenuItem[] => {
+  const current = activeStyle().num_fmt;
+  return NUMBER_FORMATS.map(([label, format, example]) => ({
+    label,
+    shortcut: example,
+    checked: current === format,
+    action: () => setStyle("num_fmt", format),
+  }));
+};
+
+const FONTS = ["Lexend", "Arial", "Calibri", "Courier New", "Georgia", "Times New Roman", "Verdana"];
+
+const fontItems = (): MenuItem[] => {
+  const current = fontName(activeStyle().font.name);
+  return [...new Set([current, ...FONTS])].map((name) => ({
+    label: name,
+    labelStyle: `font-family:"${name}"`,
+    checked: name === current,
+    action: () => setStyle("font.name", name),
+  }));
+};
+
+const border = (type: BorderType, style = BorderStyle.Thin) =>
+  grid.change(() => book().setAreaWithBorder(area(), { item: { style, color: "#000000" }, type }));
+
+const borderItems = (): MenuItem[] => [
+  { label: "Toutes les bordures", action: () => border(BorderType.All) },
+  { label: "Contour", action: () => border(BorderType.Outer) },
+  { label: "Contour épais", action: () => border(BorderType.Outer, BorderStyle.Medium) },
+  { label: "Intérieur", action: () => border(BorderType.Inner) },
+  SEP,
+  { label: "Haut", action: () => border(BorderType.Top) },
+  { label: "Bas", action: () => border(BorderType.Bottom) },
+  { label: "Gauche", action: () => border(BorderType.Left) },
+  { label: "Droite", action: () => border(BorderType.Right) },
+  SEP,
+  { label: "Aucune bordure", action: () => border(BorderType.None) },
+];
+
+const isMerged = () => {
+  const { row, column } = grid.cursor;
+  return !!grid.mergedAt(row, column);
+};
+
+function merge() {
+  const s = grid.selection;
+  if (isMerged()) grid.change(() => book().unmergeCells(area()));
+  else if (s.r1 !== s.r2 || s.c1 !== s.c2) grid.change(() => book().mergeCells(area()));
+  const { row, column } = grid.cursor;
+  grid.select(row, column, s, false);
+}
+
+const clearFormat = () => {
+  const s = grid.selection;
+  grid.change(() => book().rangeClearFormatting(grid.sheet, s.r1, s.c1, s.r2, s.c2));
+};
+
+/** Écrit =SOMME(…) sur les nombres au-dessus, ou à gauche. */
+function sum() {
+  if (!editor.commit()) return;
+  const s = grid.selection;
+  const sheet = grid.sheet;
+  const isNumber = (row: number, column: number) =>
+    row > 0 && column > 0 && book().getCellType(sheet, row, column) === 1 && book().getCellContent(sheet, row, column) !== "";
+  if (s.r1 !== s.r2 || s.c1 !== s.c2) {
+    // Plage choisie : le total va sous chaque colonne, ou à droite d'une ligne.
+    if (s.r2 >= LAST_ROW || s.c2 >= LAST_COLUMN) return;
+    grid.change(() => {
+      if (s.r1 === s.r2) {
+        book().setUserInput(sheet, s.r1, s.c2 + 1, `=SOMME(${rangeName(s)})`);
+      } else {
+        for (let c = s.c1; c <= s.c2; c++) {
+          book().setUserInput(sheet, s.r2 + 1, c, `=SOMME(${rangeName({ ...s, c1: c, c2: c })})`);
+        }
+      }
+    });
+    return;
+  }
+  const { r1: row, c1: column } = s;
+  let top = row;
+  while (isNumber(top - 1, column)) top--;
+  let left = column;
+  while (isNumber(row, left - 1)) left--;
+  const range =
+    top < row
+      ? rangeName({ r1: top, c1: column, r2: row - 1, c2: column })
+      : left < column
+        ? rangeName({ r1: row, c1: left, r2: row, c2: column - 1 })
+        : "";
+  editor.open(`=SOMME(${range}`);
+}
+
+function updateToolbar() {
+  const style = activeStyle();
+  const { font } = style;
+  const horizontal = style.alignment?.horizontal;
+  const states: Record<string, boolean> = {
+    bold: !!font.b,
+    italic: !!font.i,
+    underline: !!font.u,
+    alignLeft: horizontal === "left",
+    alignCenter: horizontal === "center",
+    alignRight: horizontal === "right",
+    wrap: !!style.alignment?.wrap_text,
+    merge: isMerged(),
+  };
+  for (const [action, on] of Object.entries(states)) {
+    const button = document.querySelector<HTMLElement>(`#toolbar [data-action="${action}"]`)!;
+    button.classList.toggle("active", on);
+    button.setAttribute("aria-pressed", String(on));
+  }
+  $("font-name").textContent = fontName(font.name);
+  if (document.activeElement !== $("font-size")) $<HTMLInputElement>("font-size").value = String(font.sz);
+  $<HTMLSelectElement>("zoom").value = String(docs.activeDoc().zoom);
+  for (const [action, on] of [["undo", book().canUndo()], ["redo", book().canRedo()]] as const) {
+    document.querySelector<HTMLButtonElement>(`#toolbar [data-action="${action}"]`)!.disabled = !on;
+  }
+}
+
+// --- Lignes, colonnes, presse-papiers ---------------------------------------------------------
+
+function rowsAction(kind: "insertBefore" | "insertAfter" | "delete" | "hide" | "show") {
+  const s = grid.selection;
+  const n = s.r2 - s.r1 + 1;
+  grid.change(() => {
+    if (kind === "insertBefore") book().insertRows(grid.sheet, s.r1, n);
+    else if (kind === "insertAfter") book().insertRows(grid.sheet, s.r2 + 1, n);
+    else if (kind === "delete") book().deleteRows(grid.sheet, s.r1, n);
+    else book().setRowsHidden(grid.sheet, s.r1, s.r2, kind === "hide");
+  });
+}
+
+function columnsAction(kind: "insertBefore" | "insertAfter" | "delete" | "hide" | "show") {
+  const s = grid.selection;
+  const n = s.c2 - s.c1 + 1;
+  grid.change(() => {
+    if (kind === "insertBefore") book().insertColumns(grid.sheet, s.c1, n);
+    else if (kind === "insertAfter") book().insertColumns(grid.sheet, s.c2 + 1, n);
+    else if (kind === "delete") book().deleteColumns(grid.sheet, s.c1, n);
+    else book().setColumnsHidden(grid.sheet, s.c1, s.c2, kind === "hide");
+  });
+}
+
+const freeze = (rows: number, columns: number) =>
+  grid.change(() => {
+    book().setFrozenRowsCount(grid.sheet, rows);
+    book().setFrozenColumnsCount(grid.sheet, columns);
+  });
+
+/** Dernière copie faite ici : garde les formules et la mise en forme. */
+let clip: {
+  text: string;
+  cut: boolean;
+  sheet: number;
+  doc: docs.Doc;
+  version: number;
+  data: ReturnType<ReturnType<typeof book>["copyToClipboard"]>;
+} | null = null;
+
+function copy(cut: boolean): string {
+  const data = book().copyToClipboard();
+  // Le moteur note une cellule vide seule « "" ».
+  if (data.csv === '""') data.csv = "";
+  clip = { text: data.csv, cut, sheet: grid.sheet, doc: docs.activeDoc(), version: docs.activeDoc().version, data };
+  grid.copied = { sheet: grid.sheet, range: grid.selection };
+  grid.draw();
+  return data.csv;
+}
+
+const sameText = (a: string, b: string) => a.replace(/\r\n?/g, "\n").trimEnd() === b.replace(/\r\n?/g, "\n").trimEnd();
+
+function paste(text: string) {
+  const own = clip && sameText(clip.text, text) ? clip : null;
+  const selection = grid.selection;
+  grid.change(() => {
+    if (own) {
+      // Couper-coller : une seule fois, dans le même classeur et sans
+      // modification entre les deux.
+      const move = own.cut && own.doc === docs.activeDoc() && own.version === own.doc.version;
+      book().pasteFromClipboard(own.sheet, own.data.range, own.data.data, move);
+      if (own.cut) clip = null;
+    } else {
+      book().pasteCsvText({ ...area(selection), width: 1, height: 1 }, text.replace(/\r\n?/g, "\n").replace(/\n$/, ""));
+    }
+  });
+}
+
+const ownField = () => document.activeElement === editor.cell && !editor.editing;
+
+for (const type of ["copy", "cut"] as const) {
+  document.addEventListener(type, (e) => {
+    if (!ownField()) return;
+    e.preventDefault();
+    e.clipboardData?.setData("text/plain", copy(type === "cut"));
+  });
+}
+document.addEventListener("paste", (e) => {
+  if (!ownField()) return;
+  e.preventDefault();
+  paste(e.clipboardData?.getData("text/plain") ?? "");
+});
+
+function copyFromMenu(cut: boolean) {
+  editor.focus();
+  document.execCommand(cut ? "cut" : "copy");
+}
+
+async function pasteFromMenu() {
+  editor.focus();
+  const text = await navigator.clipboard.readText().catch(() => null);
+  if (text !== null) paste(text);
+  else if (clip) paste(clip.text);
+}
+
+// --- Menus --------------------------------------------------------------------------------------
+
+function undo(redo = false) {
+  if (editor.editing) return;
+  if (redo ? !book().canRedo() : !book().canUndo()) return;
+  grid.change(() => (redo ? book().redo() : book().undo()));
+  // L'annulation peut toucher les feuilles elles-mêmes.
+  refresh();
+}
+
+const hasSelection = (): string => {
+  const s = grid.selection;
+  return s.r1 === s.r2 ? "Ligne" : "Lignes";
+};
+
+const rowItems = (): MenuItem[] => {
+  const many = hasSelection() === "Lignes";
+  return [
+    { label: many ? "Insérer des lignes au-dessus" : "Insérer une ligne au-dessus", action: () => rowsAction("insertBefore") },
+    { label: many ? "Insérer des lignes en dessous" : "Insérer une ligne en dessous", action: () => rowsAction("insertAfter") },
+    { label: many ? "Supprimer les lignes" : "Supprimer la ligne", action: () => rowsAction("delete") },
+  ];
+};
+
+const columnItems = (): MenuItem[] => {
+  const s = grid.selection;
+  const many = s.c1 !== s.c2;
+  return [
+    { label: many ? "Insérer des colonnes à gauche" : "Insérer une colonne à gauche", action: () => columnsAction("insertBefore") },
+    { label: many ? "Insérer des colonnes à droite" : "Insérer une colonne à droite", action: () => columnsAction("insertAfter") },
+    { label: many ? "Supprimer les colonnes" : "Supprimer la colonne", action: () => columnsAction("delete") },
+  ];
+};
+
+const clipboardItems = (): MenuItem[] => [
+  { label: "Couper", shortcut: "⌘X", action: () => copyFromMenu(true) },
+  { label: "Copier", shortcut: "⌘C", action: () => copyFromMenu(false) },
+  { label: "Coller", shortcut: "⌘V", action: () => void pasteFromMenu() },
+];
+
+function gridMenu(event: MouseEvent, hit: Hit) {
+  if (!editor.commit()) return;
+  const items: MenuItem[] = [...clipboardItems(), SEP];
+  if (hit.kind === "row" || hit.kind === "rowEdge") {
+    items.push(...rowItems(), SEP);
+    items.push({ label: "Masquer", action: () => rowsAction("hide") }, { label: "Afficher les lignes masquées", action: () => rowsAction("show") });
+    items.push({ label: "Ajuster la hauteur", action: () => grid.fitRows() });
+  } else if (hit.kind === "column" || hit.kind === "columnEdge") {
+    items.push(...columnItems(), SEP);
+    items.push(
+      { label: "Masquer", action: () => columnsAction("hide") },
+      { label: "Afficher les colonnes masquées", action: () => columnsAction("show") },
+      { label: "Ajuster la largeur", action: () => grid.fitColumns() },
+    );
+  } else items.push(...rowItems(), SEP, ...columnItems(), SEP, { label: "Effacer le contenu", shortcut: "⌫", action: () => editor.clear() });
+  // Point d'ancrage à l'endroit du clic.
+  const anchor = document.createElement("span");
+  anchor.style.cssText = `position:fixed;left:${event.clientX}px;top:${event.clientY}px;`;
+  document.body.append(anchor);
+  popup(anchor, items);
+  anchor.remove();
+}
+
+const setZoom = (zoom: number) => {
+  docs.activeDoc().zoom = zoom;
+  grid.show(book(), zoom);
+  editor.update();
+  updateToolbar();
+};
+
+function showPanel(on: boolean) {
+  $("side-panel").hidden = !on;
+  $("panel-show").hidden = on;
+}
+
+const MENUS: { label: string; items: () => MenuItem[] }[] = [
+  {
+    label: "Fichier",
+    items: () => [
+      { label: "Nouveau classeur", shortcut: "⌘N", action: newDoc },
+      { label: "Ouvrir…", shortcut: "⌘O", action: () => void openFile() },
+      SEP,
+      { label: "Enregistrer", shortcut: "⌘S", action: () => void saveNow() },
+      { label: "Enregistrer sous…", shortcut: "⇧⌘S", action: () => void saveAs() },
+      { label: "Exporter en Excel (.xlsx)…", action: () => void exportExcel() },
+      SEP,
+      { label: "Fermer le classeur", shortcut: "⌘W", action: () => void closeDoc() },
+    ],
+  },
+  {
+    label: "Édition",
+    items: () => [
+      { label: "Annuler", shortcut: "⌘Z", disabled: !book().canUndo(), action: () => undo() },
+      { label: "Rétablir", shortcut: "⇧⌘Z", disabled: !book().canRedo(), action: () => undo(true) },
+      SEP,
+      ...clipboardItems(),
+      SEP,
+      { label: "Tout sélectionner", shortcut: "⌘A", action: selectAll },
+      { label: "Effacer le contenu", shortcut: "⌫", action: () => editor.clear() },
+      SEP,
+      { label: "Supprimer les lignes", action: () => rowsAction("delete") },
+      { label: "Supprimer les colonnes", action: () => columnsAction("delete") },
+    ],
+  },
+  {
+    label: "Affichage",
+    items: () => {
+      const { row, column } = grid.cursor;
+      const lines = book().getShowGridLines(grid.sheet);
+      return [
+        { label: "Feuilles du classeur", shortcut: "⇧⌘O", checked: !$("side-panel").hidden, action: () => showPanel($("side-panel").hidden) },
+        { label: "Quadrillage", checked: lines, action: () => grid.change(() => book().setShowGridLines(grid.sheet, !lines)) },
+        {
+          label: "Figer",
+          submenu: [
+            { label: "Rien", action: () => freeze(0, 0) },
+            { label: "La première ligne", action: () => freeze(1, book().getFrozenColumnsCount(grid.sheet)) },
+            { label: "La première colonne", action: () => freeze(book().getFrozenRowsCount(grid.sheet), 1) },
+            {
+              label: `Jusqu'à la ligne ${row} et la colonne ${columnName(column)}`,
+              disabled: row > 50 || column > 20,
+              action: () => freeze(row, column),
+            },
+          ],
+        },
+        SEP,
+        {
+          label: "Thème",
+          submenu: [
+            ...THEME_LABELS.map(([value, label]) => ({
+              label,
+              checked: themeChoice() === value,
+              action: () => setTheme(value),
+            })),
+            SEP,
+            { label: "Garder la grille blanche", checked: keepPageLight(), action: () => setKeepPageLight(!keepPageLight()) },
+          ],
+        },
+      ];
+    },
+  },
+  {
+    label: "Insertion",
+    items: () => [
+      ...rowItems().slice(0, 2),
+      ...columnItems().slice(0, 2),
+      SEP,
+      { label: "Feuille", action: () => panel.add() },
+      { label: "Somme", action: sum },
+    ],
+  },
+  {
+    label: "Format",
+    items: () => [
+      { label: "Nombre", submenu: numberItems() },
+      {
+        label: "Texte",
+        submenu: [
+          { label: "Gras", shortcut: "⌘B", action: () => toggle("font.b") },
+          { label: "Italique", shortcut: "⌘I", action: () => toggle("font.i") },
+          { label: "Souligné", shortcut: "⌘U", action: () => toggle("font.u") },
+          { label: "Barré", shortcut: "⇧⌘X", action: () => toggle("font.strike") },
+        ],
+      },
+      {
+        label: "Alignement",
+        submenu: [
+          { label: "À gauche", action: () => align("left") },
+          { label: "Centré", action: () => align("center") },
+          { label: "À droite", action: () => align("right") },
+          SEP,
+          { label: "En haut", action: () => setStyle("alignment.vertical", "top") },
+          { label: "Au milieu", action: () => setStyle("alignment.vertical", "center") },
+          { label: "En bas", action: () => setStyle("alignment.vertical", "bottom") },
+          SEP,
+          { label: "Retour à la ligne", checked: !!activeStyle().alignment?.wrap_text, action: wrap },
+        ],
+      },
+      { label: "Bordures", submenu: borderItems() },
+      { label: isMerged() ? "Séparer les cellules" : "Fusionner les cellules", action: merge },
+      SEP,
+      { label: "Retirer la couleur de remplissage", action: () => setStyle("fill.color", "") },
+      { label: "Effacer la mise en forme", shortcut: "⌘\\", action: clearFormat },
+    ],
+  },
+];
+setupMenubar(
+  $("menubar"),
+  MENUS.map((menu) => ({ ...menu, items: () => (editor.commit() ? menu.items() : []) })),
+);
+
+function selectAll() {
+  const { row, column } = grid.cursor;
+  grid.select(row, column, { r1: 1, c1: 1, r2: LAST_ROW, c2: LAST_COLUMN }, false);
+}
+
+// --- Barre d'outils -------------------------------------------------------------------------------
+
+const ACTIONS: Record<string, (button: HTMLElement) => void> = {
+  undo: () => undo(),
+  redo: () => undo(true),
+  euro: () => setStyle("num_fmt", '#,##0.00" €"'),
+  percent: () => setStyle("num_fmt", "0.00%"),
+  fewerDecimals: () => setStyle("num_fmt", changeDecimals(activeStyle().num_fmt, -1)),
+  moreDecimals: () => setStyle("num_fmt", changeDecimals(activeStyle().num_fmt, 1)),
+  numberMenu: (button) => popup(button, numberItems()),
+  fontMenu: (button) => popup(button, fontItems()),
+  sizeDown: () => setSize(activeStyle().font.sz - 1),
+  sizeUp: () => setSize(activeStyle().font.sz + 1),
+  bold: () => toggle("font.b"),
+  italic: () => toggle("font.i"),
+  underline: () => toggle("font.u"),
+  borderMenu: (button) => popup(button, borderItems()),
+  merge,
+  alignLeft: () => align("left"),
+  alignCenter: () => align("center"),
+  alignRight: () => align("right"),
+  wrap,
+  sum,
+  clearFormat,
+};
+
+document.querySelectorAll<HTMLElement>("#toolbar [data-action]").forEach((button) => {
+  // Le clavier reste dans la grille.
+  button.addEventListener("mousedown", (e) => e.preventDefault());
+  button.addEventListener("click", () => {
+    if (button.dataset.action !== "undo" && !editor.commit()) return;
+    ACTIONS[button.dataset.action!](button);
+  });
+});
+$<HTMLSelectElement>("zoom").addEventListener("change", (e) => {
+  setZoom(Number((e.target as HTMLSelectElement).value));
+  editor.focus();
+});
+$("font-size").addEventListener("focus", () => editor.commit() && $<HTMLInputElement>("font-size").select());
+$("font-size").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" && e.key !== "Escape") return;
+  e.preventDefault();
+  const size = parseFloat($<HTMLInputElement>("font-size").value.replace(",", "."));
+  editor.focus();
+  if (e.key === "Enter") setSize(size);
+  updateToolbar();
+});
+for (const [id, path] of [["text-color", "font.color"], ["fill-color", "fill.color"]] as const) {
+  $(id).addEventListener("change", (e) => {
+    if (editor.commit()) setStyle(path, (e.target as HTMLInputElement).value);
+    editor.focus();
+  });
+}
+$("doc-new").addEventListener("click", newDoc);
+$("sheet-add").addEventListener("click", () => panel.add());
+$("panel-hide").addEventListener("click", () => showPanel(false));
+$("panel-show").addEventListener("click", () => showPanel(true));
+
+// --- Raccourcis -------------------------------------------------------------------------------------
+
+document.addEventListener("keydown", (e) => {
+  const main = isMac ? e.metaKey : e.ctrlKey;
+  if (!main || e.altKey || $<HTMLDialogElement>("message").open) return;
+  const key = e.key.toLowerCase();
+  const inOther = e.target instanceof HTMLElement && e.target.matches("[contenteditable], #font-size, #name-box");
+  const everywhere: Record<string, () => void> = {
+    n: newDoc,
+    o: () => (e.shiftKey ? showPanel($("side-panel").hidden) : void openFile()),
+    s: () => void (e.shiftKey ? saveAs() : saveNow()),
+    w: () => void closeDoc(),
+  };
+  const inGrid: Record<string, () => void> = {
+    z: () => undo(e.shiftKey),
+    y: () => undo(true),
+    b: () => toggle("font.b"),
+    i: () => toggle("font.i"),
+    u: () => toggle("font.u"),
+    a: selectAll,
+    "\\": clearFormat,
+  };
+  let action = everywhere[key];
+  if (!action && !editor.editing && !inOther) action = key === "x" && e.shiftKey ? () => toggle("font.strike") : inGrid[key];
+  if (!action) return;
+  e.preventDefault();
+  closeMenus();
+  action();
+});
+
+// --- Démarrage -----------------------------------------------------------------------------------------
+
+docs.onDocsChange(renderDocs);
+const failed = await docs.restoreSession();
+refresh();
+editor.focus();
+if (failed.length) showError(`Ces classeurs n'ont pas pu être rouverts : ${failed.join(", ")}`);
+
+// Tout est écrit avant de quitter.
+void getCurrentWindow().onCloseRequested(async (event) => {
+  event.preventDefault();
+  editor.commit();
+  await docs.saveAll();
+  const broken = docs.docs.find((doc) => doc.state === "error");
+  if (broken) {
+    const answer = await ask(
+      "Quitter sans enregistrer ?",
+      `« ${broken.name} » n'a pas pu être enregistré : ${broken.error}`,
+      [
+        ["quit", "Quitter quand même"],
+        ["", "Rester"],
+      ],
+    );
+    if (answer !== "quit") return;
+  }
+  await getCurrentWindow().destroy();
+});

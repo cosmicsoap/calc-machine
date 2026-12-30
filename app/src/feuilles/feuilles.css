@@ -1,0 +1,194 @@
+/* Grille, barre de formule et panneau des feuilles. Le reste vient de Typing
+   Machine (commun/styles.css). */
+
+.toolbar .font-button {
+  width: 112px;
+}
+
+.formula-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 -2px;
+  padding: 0 10px;
+}
+
+.name-box {
+  width: 96px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.name-box:hover {
+  background: var(--hover);
+}
+
+.name-box:focus {
+  background: var(--page);
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.fx {
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+  color: var(--muted);
+  font: italic 14px Georgia, serif;
+}
+
+.formula {
+  flex: 1;
+  height: 28px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink);
+  font: 14px/18px Lexend, sans-serif;
+  font-weight: 300;
+  resize: none;
+  overflow: auto;
+}
+
+.formula:hover {
+  background: var(--hover);
+}
+
+.formula:focus {
+  height: 64px;
+  margin-bottom: -36px;
+  z-index: 6;
+  background: var(--page);
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.side-panel {
+  width: 230px;
+}
+
+.tab-row {
+  padding-left: 14px;
+}
+
+.tab-row .tab-title {
+  padding: 2px 4px;
+  outline: 0;
+}
+
+.tab-row .tab-title[contenteditable] {
+  border-radius: 4px;
+  background: var(--page);
+  color: var(--ink);
+  box-shadow: 0 0 0 2px var(--accent);
+  cursor: text;
+  text-overflow: clip;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.tab-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.sheet-color {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.grid-frame {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+  margin: 8px 0 0;
+  background: #ffffff;
+  border: 1px solid #e0e3e7;
+  border-width: 1px 0 0 1px;
+}
+
+.panel-show:not([hidden]) ~ .grid-frame {
+  margin-left: 64px;
+}
+
+.grid {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  /* Pas d'élan au-delà des bords : la grille ne doit pas se décoller. */
+  overscroll-behavior: none;
+  cursor: cell;
+}
+
+.grid canvas {
+  position: sticky;
+  top: 0;
+  left: 0;
+  display: block;
+}
+
+.cell-editor {
+  position: absolute;
+  z-index: 3;
+  padding: 2px 4px;
+  border: 0;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+  resize: none;
+  overflow: hidden;
+  background: #ffffff;
+  color: #17181a;
+  line-height: 1.25;
+}
+
+.cell-editor.open {
+  opacity: 1;
+  pointer-events: auto;
+  outline: 2px solid #465a70;
+  outline-offset: -1px;
+  box-shadow: 0 2px 6px rgb(60 64 67 / 0.3);
+}
+
+/* Mode sombre : même filtre que la page de Typing Machine. */
+html[data-theme="dark"] .grid-frame {
+  border-color: var(--line);
+  background: #1f1f20;
+}
+
+html[data-theme="dark"]:not(.page-light) .grid-frame :is(canvas, .cell-editor) {
+  filter: invert(1) hue-rotate(180deg) brightness(0.9);
+}
+
+html[data-theme="dark"]:not(.page-light) .cell-editor {
+  background: #cdd0d3;
+  color: #0a0b0c;
+}
+
+html[data-theme="dark"] dialog {
+  background: var(--page);
+}
+
+#message {
+  max-width: 480px;
+}
+
+#message-body {
+  line-height: 1.5;
+}
+
+#message-body p {
+  margin: 0 0 10px;
+}
+
+#message-body ul {
+  margin: 0 0 10px;
+  padding-left: 20px;
+}

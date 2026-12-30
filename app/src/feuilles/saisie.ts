@@ -1,0 +1,286 @@
+// Saisie dans une cellule et dans la barre de formule.
+//
+// Une zone de texte invisible, posée sur la cellule active, garde toujours le
+// clavier : les accents (^ puis e) et les claviers chinois ou japonais
+// fonctionnent dès la première touche. Elle devient visible quand on écrit.
+
+import { closeParentheses, formulaRanges, parseRange, rangeName, type Range, type Workbook } from "../moteur";
+import { fontOf, type Grid } from "./grille";
+
+export class Editor {
+  readonly cell: HTMLTextAreaElement;
+  /** « type » : on vient d'écrire, les flèches valident. « edit » : elles
+      déplacent le curseur dans le texte. */
+  private mode: "ready" | "type" | "edit" = "ready";
+  private row = 1;
+  private column = 1;
+  private original = "";
+  /** Texte de la plage citée à la souris, remplacé tant qu'on la déplace. */
+  private pointed: { start: number; end: number } | null = null;
+  /** Colonne où revenir avec Entrée après une série de Tab. */
+  private tabColumn: number | null = null;
+
+  constructor(
+    private readonly grid: Grid,
+    private readonly bar: HTMLTextAreaElement,
+    private readonly nameBox: HTMLInputElement,
+    private readonly book: () => Workbook,
+  ) {
+    this.cell = document.createElement("textarea");
+    this.cell.className = "cell-editor";
+    this.cell.setAttribute("aria-label", "Cellule");
+    this.cell.spellcheck = false;
+    this.cell.wrap = "off";
+    grid.scroller.parentElement!.append(this.cell);
+    this.listen();
+  }
+
+  get editing() {
+    return this.mode !== "ready";
+  }
+
+  focus() {
+    if (this.editing && document.activeElement === this.bar) return;
+    this.cell.focus({ preventScroll: true });
+    if (!this.editing) this.arm();
+  }
+
+  /** Texte d'une espace sélectionnée : la première touche la remplace, et le
+      navigateur accepte de copier. */
+  private arm() {
+    this.cell.value = " ";
+    this.cell.select();
+  }
+
+  /** Suit la cellule active : position, nom, barre de formule. */
+  update() {
+    if (this.editing) {
+      this.place();
+      return;
+    }
+    const { row, column } = this.grid.cursor;
+    this.row = row;
+    this.column = column;
+    this.nameBox.value = rangeName(this.shownRange());
+    this.bar.value = this.book().getCellContent(this.grid.sheet, row, column);
+    this.place();
+    if (document.activeElement === this.cell) this.arm();
+  }
+
+  /** Une cellule fusionnée seule porte le nom de sa première cellule. */
+  private shownRange(): Range {
+    const s = this.grid.selection;
+    const m = this.grid.mergedAt(this.row, this.column);
+    const alone = m && s.r1 === m.row && s.c1 === m.column && s.r2 === m.row + m.height - 1 && s.c2 === m.column + m.width - 1;
+    return alone ? { r1: s.r1, c1: s.c1, r2: s.r1, c2: s.c1 } : s;
+  }
+
+  place() {
+    const box = this.grid.cellBox(this.row, this.column);
+    const e = this.cell.style;
+    const view = this.grid.scroller;
+    e.left = `${Math.max(0, Math.min(box.left, view.clientWidth - 20))}px`;
+    e.top = `${Math.max(0, Math.min(box.top, view.clientHeight - 20))}px`;
+    this.cell.classList.toggle("open", this.editing && !box.hidden);
+    if (!this.editing) {
+      e.width = "1px";
+      e.height = "1px";
+      return;
+    }
+    const { style } = this.book().getCellStyle(this.grid.sheet, this.row, this.column);
+    e.font = fontOf(style, this.grid.zoom);
+    e.width = `${box.width + 1}px`;
+    e.height = `${box.height + 1}px`;
+    // Grandit avec le texte, sans sortir de la fenêtre.
+    const room = view.clientWidth - box.left - 8;
+    if (this.cell.scrollWidth > box.width) e.width = `${Math.max(box.width, Math.min(room, this.cell.scrollWidth + 12))}px`;
+    if (this.cell.scrollHeight > box.height + 2) e.height = `${this.cell.scrollHeight + 2}px`;
+  }
+
+  /** Ouvre la cellule. `text` : remplace le contenu (sinon, on le modifie). */
+  open(text?: string, inBar = false) {
+    if (!this.editing) {
+      const { row, column } = this.grid.cursor;
+      this.row = row;
+      this.column = column;
+      this.original = this.book().getCellContent(this.grid.sheet, row, column);
+      this.mode = text === undefined ? "edit" : "type";
+      const value = text ?? this.original;
+      if (this.cell.value !== value) this.cell.value = value;
+      if (this.bar.value !== value) this.bar.value = value;
+      this.grid.reveal(row, column);
+    }
+    if (!inBar) {
+      this.cell.focus({ preventScroll: true });
+      if (text === undefined) this.cell.setSelectionRange(this.cell.value.length, this.cell.value.length);
+    }
+    this.changed();
+  }
+
+  private changed() {
+    this.grid.references = formulaRanges(this.cell.value);
+    this.grid.draw();
+    this.place();
+  }
+
+  /** Valide la saisie. Renvoie faux si le moteur la refuse. */
+  commit(): boolean {
+    if (!this.editing) return true;
+    const text = closeParentheses(this.cell.value);
+    const { row, column, original } = this;
+    this.close();
+    if (text === original) return true;
+    let done = true;
+    this.grid.change(() => {
+      done = false;
+      this.book().setUserInput(this.grid.sheet, row, column, text);
+      done = true;
+    });
+    return done;
+  }
+
+  cancel() {
+    if (!this.editing) return;
+    this.close();
+    this.update();
+  }
+
+  private close() {
+    this.mode = "ready";
+    this.pointed = null;
+    this.grid.references = [];
+    this.cell.classList.remove("open");
+    this.cell.focus({ preventScroll: true });
+    this.arm();
+    this.grid.draw();
+  }
+
+  /** Cite une plage cliquée dans la formule en cours. Faux si on n'écrit pas de
+      formule à un endroit où une référence convient. */
+  point(range: Range, done: boolean): boolean {
+    if (!this.editing) return false;
+    const field = document.activeElement === this.bar ? this.bar : this.cell;
+    const value = field.value;
+    const at = this.pointed ?? { start: field.selectionStart, end: field.selectionEnd };
+    const before = value.slice(0, at.start).trimEnd();
+    if (!value.startsWith("=") || (!this.pointed && !/[=(;:+\-*/^&<>{]$/.test(before))) {
+      this.commit();
+      return false;
+    }
+    const name = rangeName(range);
+    this.cell.value = this.bar.value = value.slice(0, at.start) + name + value.slice(at.end);
+    this.pointed = { start: at.start, end: at.start + name.length };
+    field.setSelectionRange(this.pointed.end, this.pointed.end);
+    this.changed();
+    // Le clic suivant remplace encore la plage ; une touche la garde.
+    void done;
+    return true;
+  }
+
+  private listen() {
+    this.cell.addEventListener("input", () => {
+      this.pointed = null;
+      if (!this.editing) this.open(this.cell.value);
+      else {
+        this.bar.value = this.cell.value;
+        this.changed();
+      }
+    });
+    this.bar.addEventListener("focus", () => {
+      if (!this.editing) this.open(undefined, true);
+      else this.mode = "edit";
+    });
+    this.bar.addEventListener("input", () => {
+      this.pointed = null;
+      this.cell.value = this.bar.value;
+      this.changed();
+    });
+    for (const field of [this.cell, this.bar]) {
+      field.addEventListener("keydown", (e) => this.keydown(e, field));
+      field.addEventListener("mousedown", () => {
+        if (this.editing) this.mode = "edit";
+      });
+    }
+    this.nameBox.addEventListener("focus", () => this.nameBox.select());
+    this.nameBox.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        this.focus();
+        this.update();
+      }
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      const range = parseRange(this.nameBox.value);
+      this.focus();
+      if (range) this.grid.select(range.r1, range.c1, range);
+      else this.update();
+    });
+  }
+
+  private keydown(e: KeyboardEvent, field: HTMLTextAreaElement) {
+    // Touche qui compose un caractère : laissée au navigateur.
+    if (e.isComposing || e.keyCode === 229) return;
+    const stop = () => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    if (e.key === "Enter" && e.altKey && this.editing) {
+      stop();
+      field.setRangeText("\n", field.selectionStart, field.selectionEnd, "end");
+      field.dispatchEvent(new Event("input"));
+      return;
+    }
+    if (e.key === "Enter" || e.key === "Tab") {
+      stop();
+      const from = this.grid.cursor.column;
+      if (!this.commit()) return;
+      if (e.key === "Tab") {
+        this.tabColumn ??= from;
+        this.grid.move(0, e.shiftKey ? -1 : 1);
+      } else {
+        const back = this.tabColumn;
+        this.tabColumn = null;
+        if (back !== null && !e.shiftKey) this.grid.select(this.grid.cursor.row + 1, back);
+        else this.grid.move(e.shiftKey ? -1 : 1, 0);
+      }
+      return;
+    }
+    if (e.key === "Escape") {
+      if (this.editing) {
+        stop();
+        this.cancel();
+      } else if (this.grid.copied) {
+        stop();
+        this.grid.copied = null;
+        this.grid.draw();
+      }
+      return;
+    }
+    if (this.mode === "edit") {
+      this.pointed = null;
+      return;
+    }
+    if (this.mode === "type") {
+      if (e.key.startsWith("Arrow") && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+        stop();
+        this.tabColumn = null;
+        if (this.commit()) this.grid.key(e);
+      }
+      return;
+    }
+    if (e.key === "F2") {
+      stop();
+      this.open();
+    } else if ((e.key === "Delete" || e.key === "Backspace") && !e.metaKey && !e.ctrlKey) {
+      stop();
+      this.clear();
+    } else if (this.grid.key(e)) {
+      this.tabColumn = null;
+      stop();
+    }
+  }
+
+  clear() {
+    const s = this.grid.selection;
+    this.grid.change(() => this.book().rangeClearContents(this.grid.sheet, s.r1, s.c1, s.r2, s.c2));
+  }
+}

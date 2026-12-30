@@ -1,0 +1,113 @@
+//! Lecture et écriture Excel (.xlsx).
+//!
+//! Le classeur circule sous la forme binaire du moteur IronCalc (« octets »),
+//! la même que celle de l'interface. Un fichier ouvert n'est jamais réécrit :
+//! l'application travaille sur une copie au format .calc.
+
+use std::io::{Cursor, Read};
+
+use ironcalc::export::save_xlsx_to_writer;
+use ironcalc::import::load_from_xlsx_bytes;
+use ironcalc_base::Model;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Erreur {
+    #[error("Ce fichier n'est pas un classeur Excel lisible : {0}")]
+    Lecture(String),
+    #[error("Le classeur n'a pas pu être converti en Excel : {0}")]
+    Ecriture(String),
+}
+
+/// Résultat d'un import.
+pub struct Import {
+    /// Classeur au format du moteur.
+    pub octets: Vec<u8>,
+    /// Éléments du fichier qui ne sont pas repris, en français.
+    pub pertes: Vec<String>,
+}
+
+/// Lit un classeur Excel. `nom` : nom donné au classeur.
+pub fn importer(contenu: &[u8], nom: &str, fuseau: &str) -> Result<Import, Erreur> {
+    let pertes = pertes(contenu)?;
+    let mut modele = load_from_xlsx_bytes(contenu, nom, "fr", fuseau, "fr")
+        .map_err(|e| Erreur::Lecture(e.to_string()))?;
+    modele.evaluate();
+    Ok(Import {
+        octets: modele.to_bytes(),
+        pertes,
+    })
+}
+
+/// Convertit un classeur du moteur en fichier Excel.
+pub fn exporter(octets: &[u8]) -> Result<Vec<u8>, Erreur> {
+    let mut modele = Model::from_bytes(octets, "fr").map_err(Erreur::Ecriture)?;
+    modele.evaluate();
+    save_xlsx_to_writer(&modele, Cursor::new(Vec::new()))
+        .map(Cursor::into_inner)
+        .map_err(|e| Erreur::Ecriture(e.to_string()))
+}
+
+/// Éléments d'un fichier Excel que le moteur ne reprend pas.
+pub fn pertes(contenu: &[u8]) -> Result<Vec<String>, Erreur> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(contenu))
+        .map_err(|e| Erreur::Lecture(e.to_string()))?;
+    let noms: Vec<String> = archive.file_names().map(str::to_string).collect();
+    let compter = |debut: &str| {
+        noms.iter()
+            .filter(|n| n.starts_with(debut) && !n.contains("_rels/") && !n.ends_with('/'))
+            .count()
+    };
+    let mut liste = Vec::new();
+    let mut ajouter = |n: usize, un: &str, plusieurs: &str| match n {
+        0 => {}
+        1 => liste.push(format!("1 {un}")),
+        _ => liste.push(format!("{n} {plusieurs}")),
+    };
+    let graphiques = noms
+        .iter()
+        .filter(|n| {
+            n.strip_prefix("xl/charts/chart")
+                .is_some_and(|r| r.ends_with(".xml"))
+        })
+        .count();
+    ajouter(graphiques, "graphique", "graphiques");
+    ajouter(compter("xl/media/"), "image", "images");
+    ajouter(
+        compter("xl/pivotTables/"),
+        "tableau croisé dynamique",
+        "tableaux croisés dynamiques",
+    );
+    ajouter(
+        compter("xl/tables/"),
+        "tableau structuré (ses cellules sont gardées)",
+        "tableaux structurés (leurs cellules sont gardées)",
+    );
+    if noms
+        .iter()
+        .any(|n| n.starts_with("xl/comments") || n.starts_with("xl/threadedComments"))
+    {
+        liste.push("les commentaires et les notes".into());
+    }
+    if noms.iter().any(|n| n == "xl/vbaProject.bin") {
+        liste.push("les macros".into());
+    }
+    let (mut validation, mut protection) = (false, false);
+    for nom in noms.iter().filter(|n| n.starts_with("xl/worksheets/sheet")) {
+        let mut texte = Vec::new();
+        archive
+            .by_name(nom)
+            .map_err(|e| Erreur::Lecture(e.to_string()))?
+            .read_to_end(&mut texte)
+            .map_err(|e| Erreur::Lecture(e.to_string()))?;
+        let texte = String::from_utf8_lossy(&texte);
+        validation |= texte.contains("dataValidation");
+        protection |= texte.contains("<sheetProtection");
+    }
+    if validation {
+        liste.push("les listes déroulantes et les règles de saisie".into());
+    }
+    if protection {
+        liste.push("la protection des feuilles".into());
+    }
+    Ok(liste)
+}
