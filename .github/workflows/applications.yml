@@ -1,0 +1,83 @@
+# Teste puis fabrique les applications Mac (.dmg), Windows (.exe) et Linux
+# (.AppImage), et les publie dans la release « Prototype » du dépôt.
+#
+# Lancement manuel seulement (onglet Actions, « Run workflow ») : le dépôt est
+# privé et les minutes de fabrication sont comptées, celles du Mac dix fois.
+name: Applications
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: applications
+  cancel-in-progress: true
+
+jobs:
+  fabriquer:
+    name: ${{ matrix.nom }}
+    runs-on: ${{ matrix.machine }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nom: mac, machine: macos-latest, options: "--target universal-apple-darwin --bundles app,dmg", extension: dmg }
+          - { nom: windows, machine: windows-latest, options: "--bundles nsis", extension: exe }
+          # Ubuntu 22.04 : une glibc ancienne reste compatible avec les
+          # distributions plus récentes, pas l'inverse.
+          - { nom: linux, machine: ubuntu-22.04, options: "--bundles appimage", extension: AppImage }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installer les bibliothèques Linux
+        if: matrix.nom == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libxdo-dev build-essential file
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.nom == 'mac' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+      # Le cache peut contenir les paquets d'une fabrication précédente.
+      - run: rm -rf target/release/bundle target/universal-apple-darwin/release/bundle
+      - run: npm ci
+        working-directory: app
+      - name: Tester les fichiers
+        run: cargo test --release -p cm-fichier -p cm-io-xlsx
+      - name: Fabriquer l'application
+        working-directory: app
+        run: npx tauri build ${{ matrix.options }}
+      - name: Renommer
+        run: |
+          f=$(find target -path '*release/bundle*' -name '*.${{ matrix.extension }}' | head -n 1)
+          test -n "$f"
+          mv "$f" Calc-machine-${{ matrix.nom }}.${{ matrix.extension }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Calc-machine-${{ matrix.nom }}
+          path: Calc-machine-*
+
+  publier:
+    needs: fabriquer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete prototype --yes --cleanup-tag || true
+          gh release create prototype Calc-machine-* --target "$GITHUB_SHA" --prerelease \
+            --title "Prototype" \
+            --notes "Fabriqué à partir du commit ${GITHUB_SHA::7}. Applications non signées : au premier lancement, macOS et Windows demandent une confirmation."

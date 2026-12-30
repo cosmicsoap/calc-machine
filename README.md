@@ -21,3 +21,8 @@ s'échangent le classeur sous forme binaire.
 
     cargo test
     cd app && npx vite build && node tests/interface.mjs
+
+## Fabriquer les applications
+
+Onglet « Actions » du dépôt, « Applications », « Run workflow ». Les fichiers
+Mac, Windows et Linux arrivent dans la release « Prototype ».

@@ -79,8 +79,8 @@ pub fn pertes(contenu: &[u8]) -> Result<Vec<String>, Erreur> {
     );
     ajouter(
         compter("xl/tables/"),
-        "tableau structuré (ses cellules sont gardées)",
-        "tableaux structurés (leurs cellules sont gardées)",
+        "tableau structuré (ses cellules sont gardées, les formules qui le citent sont à refaire)",
+        "tableaux structurés (leurs cellules sont gardées, les formules qui les citent sont à refaire)",
     );
     if noms
         .iter()
