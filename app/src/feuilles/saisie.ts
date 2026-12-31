@@ -78,7 +78,8 @@ export class Editor {
     this.row = row;
     this.column = column;
     const shown = this.shownRange();
-    this.nameBox.value = this.names?.of(shown) ?? rangeName(shown);
+    // Sans effacer ce qu'on y écrit.
+    if (document.activeElement !== this.nameBox) this.nameBox.value = this.names?.of(shown) ?? rangeName(shown);
     this.bar.value = this.book().getCellContent(this.grid.sheet, row, column);
     this.place();
     if (document.activeElement === this.cell) this.arm();
