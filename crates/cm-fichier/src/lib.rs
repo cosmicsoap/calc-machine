@@ -47,7 +47,12 @@ pub fn enregistrer(chemin: &Path, octets: &[u8]) -> Result<(), Erreur> {
     let resultat = ecrire(&provisoire, octets)
         .and_then(|()| lire(&provisoire).map(|_| ()))
         .and_then(|()| {
-            std::fs::File::open(&provisoire)?.sync_all()?;
+            // Ouvert en écriture : Windows refuse la synchronisation d'un
+            // fichier ouvert en lecture seule.
+            std::fs::File::options()
+                .write(true)
+                .open(&provisoire)?
+                .sync_all()?;
             Ok(std::fs::rename(&provisoire, chemin)?)
         });
     if resultat.is_err() {

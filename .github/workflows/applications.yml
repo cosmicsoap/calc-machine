@@ -68,6 +68,8 @@ jobs:
 
   publier:
     needs: fabriquer
+    # Publie ce qui a réussi, même si une des trois machines a échoué ou manqué.
+    if: always()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -77,7 +79,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release delete prototype --yes --cleanup-tag || true
-          gh release create prototype Calc-machine-* --target "$GITHUB_SHA" --prerelease \
-            --title "Prototype" \
-            --notes "Fabriqué à partir du commit ${GITHUB_SHA::7}. Applications non signées : au premier lancement, macOS et Windows demandent une confirmation."
+          ls Calc-machine-*
+          gh release view prototype >/dev/null 2>&1 ||
+            gh release create prototype --target "$GITHUB_SHA" --prerelease --title "Prototype" --notes ""
+          for f in Calc-machine-*; do
+            gh release upload prototype "$f#$f (${GITHUB_SHA::7})" --clobber
+          done
+          gh release edit prototype --draft=false --notes "Applications non signées : au premier lancement, macOS et Windows demandent une confirmation. Le commit d'origine est indiqué à côté de chaque fichier."
