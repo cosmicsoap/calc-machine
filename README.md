@@ -1,6 +1,9 @@
 # Calc machine
 
-Tableur de bureau hors ligne, avec l'interface de Typing Machine. Prototype.
+Tableur de bureau hors ligne, avec l'interface de Typing Machine.
+
+Télécharger : [dernière version](https://github.com/cosmicsoap/calc-machine/releases/latest)
+pour Mac, Windows et Linux.
 
 - `crates/cm-fichier` : format `.calc` (SQLite), écriture sûre puis relecture
 - `crates/cm-io-xlsx` : ouverture et export Excel, liste de ce qui n'est pas repris
@@ -25,4 +28,12 @@ s'échangent le classeur sous forme binaire.
 ## Fabriquer les applications
 
 Onglet « Actions » du dépôt, « Applications », « Run workflow ». Les fichiers
-Mac, Windows et Linux arrivent dans la release « Prototype ».
+Mac, Windows et Linux arrivent dans la release « Dernière version », et les
+applications déjà installées proposent la mise à jour à leur lancement suivant.
+
+Avant chaque publication, décrire les changements dans `CHANGELOG.md` : il est
+affiché dans l'application, comme `docs/guide.md`.
+
+Les mises à jour sont signées par la clé du secret `TAURI_SIGNING_PRIVATE_KEY`
+(clé publique dans `tauri.conf.json`). Si cette clé est perdue, les applications
+installées ne peuvent plus se mettre à jour toutes seules.

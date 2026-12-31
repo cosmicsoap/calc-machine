@@ -245,3 +245,174 @@ html[data-theme="dark"] dialog {
 .choice-menu[hidden] {
   display: none;
 }
+
+/* Guide intégré : à la place de la grille, les sections dans le panneau. */
+body.guide-on :is(.toolbar, .formula-row),
+body.guide-on .side-panel > .panel-title,
+body.guide-on #sheet-list,
+.guide-panel[hidden],
+.guide-page[hidden] {
+  display: none;
+}
+
+.guide-page {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  overflow-y: auto;
+  background: var(--page);
+  color: var(--ink);
+  font: 300 16px/1.6 "Lexend", sans-serif;
+  user-select: text;
+  -webkit-user-select: text;
+  outline: 0;
+}
+
+.guide-page article {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 36px 40px 80px;
+}
+
+.guide-page h1 {
+  margin: 0 0 20px;
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.guide-page h3 {
+  margin: 32px 0 8px;
+  font-size: 19px;
+  font-weight: 500;
+}
+
+.guide-page :is(strong, th) {
+  font-weight: 500;
+}
+
+.guide-page li {
+  margin: 6px 0;
+}
+
+.guide-page code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--toolbar);
+  font-size: 0.88em;
+}
+
+.guide-page pre {
+  overflow-x: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.guide-page table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.guide-page :is(td, th) {
+  padding: 8px 10px 8px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+
+/* À propos, raccourcis, signalement : repris de Typing Machine. */
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  cursor: pointer;
+}
+
+.about {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(380px, 80vw);
+  text-align: center;
+}
+
+.about-logo svg {
+  display: block;
+  width: 88px;
+  height: 88px;
+}
+
+.about h2 {
+  margin: 12px 0 2px;
+}
+
+.about p {
+  margin: 8px 0;
+}
+
+.about .about-version {
+  margin: 0;
+  color: var(--muted);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.about-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 16px;
+  margin-top: 8px;
+}
+
+.shortcuts {
+  width: min(720px, 84vw);
+}
+
+.shortcuts-list {
+  max-height: 62vh;
+  overflow-y: auto;
+  columns: 300px 2;
+  column-gap: 32px;
+  outline: 0;
+}
+
+.shortcuts-list section {
+  break-inside: avoid;
+}
+
+.shortcuts-list h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.shortcuts-list dl {
+  margin: 0 0 18px;
+}
+
+.shortcuts-list dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.shortcuts-list dd {
+  margin: 0;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.report-form {
+  width: min(480px, 82vw);
+  line-height: 1.5;
+}
+
+.report-infos {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font: inherit;
+}

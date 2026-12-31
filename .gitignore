@@ -4,3 +4,4 @@ node_modules/
 /app/src-tauri/gen/schemas/
 /app/tests/resultats/
 .DS_Store
+/app/src-tauri/fabrication.json

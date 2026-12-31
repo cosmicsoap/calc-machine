@@ -4,10 +4,12 @@
 import { BorderType, BorderStyle } from "@ironcalc/wasm";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
+import { Guide, appVersion, openAbout, openReport, openShortcuts, setupHelp } from "./commun/aide";
 import { ICONS } from "./commun/icons";
 import { SEP, closeMenus, popup, setupMenubar, type MenuItem } from "./commun/menus";
 import { isMac, localizeShortcutTitles } from "./commun/platform";
 import { THEME_LABELS, initTheme, keepPageLight, setKeepPageLight, setTheme, themeChoice } from "./commun/theme";
+import { checkForUpdates } from "./commun/updates";
 import * as docs from "./documents";
 import { Grid, type Hit } from "./feuilles/grille";
 import { SheetPanel } from "./feuilles/panneau";
@@ -40,6 +42,7 @@ const book = () => docs.activeDoc().workbook;
 
 // --- Grille, saisie, panneau ----------------------------------------------------------
 
+const guide: Guide = new Guide(() => renderDocs());
 const grid: Grid = new Grid($("grid"), {
   onSelect: () => {
     editor.update();
@@ -146,6 +149,7 @@ function widenAll() {
 async function openPath(path: string) {
   try {
     const { doc, imported, lost } = await docs.openPath(path);
+    guide.hide();
     refresh();
     if (!imported) return;
     // Lexend, plus large que la police du fichier, ne doit pas masquer un nombre.
@@ -201,6 +205,7 @@ async function closeDoc(doc = docs.activeDoc()) {
   if (!editor.commit()) return;
   let discard = false;
   if (!docs.canCloseSilently(doc)) {
+    guide.hide();
     docs.activate(doc);
     refresh();
     const answer = await ask(
@@ -226,58 +231,81 @@ async function closeDoc(doc = docs.activeDoc()) {
 }
 
 function switchTo(doc: docs.Doc) {
-  if (doc === docs.activeDoc() || !editor.commit()) return;
+  if (guide.shown) guide.hide();
+  else if (doc === docs.activeDoc()) return;
+  if (!editor.commit()) return;
   docs.activate(doc);
   refresh();
 }
 
 function newDoc() {
   if (!editor.commit()) return;
+  guide.hide();
   docs.newDoc();
   refresh();
   editor.focus();
 }
 
+/** Onglet d'un classeur ou du guide, en haut de la fenêtre. */
+function docTab(name: string, active: boolean, show: () => void, close: () => void) {
+  const tab = document.createElement("div");
+  tab.className = "doc-tab";
+  tab.classList.toggle("active", active);
+  tab.role = "tab";
+  tab.tabIndex = 0;
+  tab.title = name;
+  tab.setAttribute("aria-selected", String(active));
+  const label = document.createElement("span");
+  label.className = "doc-tab-name";
+  label.textContent = name;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "doc-tab-close";
+  button.title = "Fermer (⌘W)";
+  button.ariaLabel = `Fermer ${name}`;
+  button.textContent = "×";
+  button.addEventListener("click", (e) => {
+    e.stopPropagation();
+    close();
+  });
+  tab.addEventListener("click", show);
+  tab.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target === tab) show();
+  });
+  tab.append(label, button);
+  return tab;
+}
+
+/** Avancement d'une mise à jour, affiché à la place de l'état du classeur. */
+let updateStatus = "";
+
 function renderDocs() {
   const active = docs.activeDoc();
   $("doc-tabs").replaceChildren(
     ...docs.docs.map((doc) => {
-      const tab = document.createElement("div");
-      tab.className = "doc-tab";
-      tab.classList.toggle("active", doc === active);
+      const tab = docTab(doc.name, doc === active && !guide.shown, () => switchTo(doc), () => void closeDoc(doc));
       tab.classList.toggle("unsaved", doc.state === "error");
-      tab.role = "tab";
-      tab.tabIndex = 0;
       tab.title = doc.draft ? doc.name : doc.path;
-      tab.setAttribute("aria-selected", String(doc === active));
-      const name = document.createElement("span");
-      name.className = "doc-tab-name";
-      name.textContent = doc.name;
-      const close = document.createElement("button");
-      close.type = "button";
-      close.className = "doc-tab-close";
-      close.title = "Fermer (⌘W)";
-      close.ariaLabel = `Fermer ${doc.name}`;
-      close.textContent = "×";
-      close.addEventListener("click", (e) => {
-        e.stopPropagation();
-        void closeDoc(doc);
-      });
-      tab.addEventListener("click", () => switchTo(doc));
-      tab.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" && e.target === tab) switchTo(doc);
-      });
-      tab.append(name, close);
       return tab;
     }),
+    ...(guide.opened ? [docTab("Guide", guide.shown, () => void showGuide(), closeGuide)] : []),
   );
   localizeShortcutTitles($("doc-tabs"));
-  $("file-name").textContent = active.name;
   const status = $("save-status");
+  if (guide.shown) {
+    $("file-name").textContent = "Guide de Calc machine";
+    status.title = "";
+    status.textContent = updateStatus;
+    document.title = "Guide – Calc machine";
+    return;
+  }
+  $("file-name").textContent = active.name;
   status.title = active.error;
   status.textContent =
     active.state === "error"
       ? "Échec de l'enregistrement"
+      : updateStatus
+        ? updateStatus
       : active.state === "saving"
         ? "Enregistrement…"
         : active.draft
@@ -448,6 +476,46 @@ function updateToolbar() {
   for (const [action, on] of [["undo", book().canUndo()], ["redo", book().canRedo()]] as const) {
     document.querySelector<HTMLButtonElement>(`#toolbar [data-action="${action}"]`)!.disabled = !on;
   }
+}
+
+// --- Aide et mises à jour ---------------------------------------------------------------------
+
+/** Affiche le guide, une fois la saisie en cours validée. */
+async function showGuide(open: () => Promise<void> = () => guide.open()) {
+  if (editor.commit()) await open();
+}
+
+function closeGuide() {
+  guide.close();
+  editor.focus();
+}
+
+setupHelp(guide);
+
+const updateApp = (manual: boolean) =>
+  checkForUpdates({
+    manual,
+    ask,
+    save: async () => {
+      if (!editor.commit()) return false;
+      await docs.saveAll();
+      const broken = docs.docs.find((doc) => doc.state === "error");
+      if (broken) showError(`« ${broken.name} » n'a pas pu être enregistré, la mise à jour est annulée : ${broken.error}`);
+      return !broken;
+    },
+    status: (text) => {
+      updateStatus = text;
+      renderDocs();
+    },
+  });
+
+/** Guide au premier lancement, nouveautés après une mise à jour. */
+async function showGuideIfNew() {
+  const version = await appVersion();
+  if (!version) return;
+  const seen = localStorage.getItem("cm.guideVersion");
+  localStorage.setItem("cm.guideVersion", version);
+  if (seen !== version) await showGuide(seen ? guide.openNews : guide.openStart);
 }
 
 // --- Lignes, colonnes, presse-papiers ---------------------------------------------------------
@@ -671,7 +739,7 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       { label: "Enregistrer sous…", shortcut: "⇧⌘S", action: () => void saveAs() },
       { label: "Exporter en Excel (.xlsx)…", action: () => void exportExcel() },
       SEP,
-      { label: "Fermer le classeur", shortcut: "⌘W", action: () => void closeDoc() },
+      { label: "Fermer le classeur", shortcut: "⌘W", action: () => (guide.shown ? closeGuide() : void closeDoc()) },
     ],
   },
   {
@@ -771,10 +839,40 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       { label: "Effacer la mise en forme", shortcut: "⌘\\", action: clearFormat },
     ],
   },
+  {
+    label: "Aide",
+    items: () => [
+      { label: "Guide de Calc machine", action: () => void showGuide(guide.openStart) },
+      { label: "Raccourcis clavier", shortcut: "⌘/", action: showShortcuts },
+      { label: "Nouveautés", action: () => void showGuide(guide.openNews) },
+      ...(guide.opened ? [{ label: "Fermer le guide", action: closeGuide }] : []),
+      SEP,
+      { label: "Rechercher des mises à jour…", action: () => void updateApp(true) },
+      { label: "Signaler un problème…", action: () => void openReport() },
+      SEP,
+      { label: "À propos de Calc machine", action: () => void openAbout() },
+    ],
+  },
 ];
+
+/** Actions utiles quand le guide est affiché à la place de la grille. */
+const WITH_GUIDE = ["Nouveau classeur", "Ouvrir…", "Fermer le classeur", "Feuilles du classeur", "Thème"];
+const withGuide = (items: MenuItem[]) =>
+  items.map((item) => (item.separator || WITH_GUIDE.includes(item.label ?? "") ? item : { ...item, submenu: undefined, disabled: true }));
+
+function showShortcuts() {
+  openShortcuts(MENUS);
+}
+
 setupMenubar(
   $("menubar"),
-  MENUS.map((menu) => ({ ...menu, items: () => (editor.commit() ? menu.items() : []) })),
+  MENUS.map((menu) => ({
+    ...menu,
+    items: () => {
+      if (!editor.commit()) return [];
+      return guide.shown && menu.label !== "Aide" ? withGuide(menu.items()) : menu.items();
+    },
+  })),
 );
 
 function selectAll() {
@@ -844,15 +942,19 @@ $("panel-show").addEventListener("click", () => showPanel(true));
 
 document.addEventListener("keydown", (e) => {
   const main = isMac ? e.metaKey : e.ctrlKey;
-  if (!main || e.altKey || $<HTMLDialogElement>("message").open) return;
+  if (!main || e.altKey || document.querySelector("dialog[open]")) return;
   const key = e.key.toLowerCase();
   const inOther = e.target instanceof HTMLElement && e.target.matches("[contenteditable], #font-size, #name-box");
   const everywhere: Record<string, () => void> = {
     n: newDoc,
     o: () => (e.shiftKey ? showPanel($("side-panel").hidden) : void openFile()),
     s: () => void (e.shiftKey ? saveAs() : saveNow()),
-    w: () => void closeDoc(),
+    w: () => (guide.shown ? closeGuide() : void closeDoc()),
+    "/": showShortcuts,
+    // ⌘/ sur un clavier français : la barre oblique demande Maj.
+    ":": showShortcuts,
   };
+  if (guide.shown) delete everywhere.s;
   const inGrid: Record<string, () => void> = {
     z: () => undo(e.shiftKey),
     y: () => undo(true),
@@ -863,7 +965,7 @@ document.addEventListener("keydown", (e) => {
     "\\": clearFormat,
   };
   let action = everywhere[key];
-  if (!action && !editor.editing && !inOther) action = key === "x" && e.shiftKey ? () => toggle("font.strike") : inGrid[key];
+  if (!action && !editor.editing && !inOther && !guide.shown) action = key === "x" && e.shiftKey ? () => toggle("font.strike") : inGrid[key];
   if (!action) return;
   e.preventDefault();
   closeMenus();
@@ -897,3 +999,7 @@ void getCurrentWindow().onCloseRequested(async (event) => {
   }
   await getCurrentWindow().destroy();
 });
+
+// Un message au démarrage passe avant le guide.
+if (!failed.length) await showGuideIfNew();
+setTimeout(() => void updateApp(false), 3000);

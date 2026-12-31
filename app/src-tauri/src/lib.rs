@@ -81,6 +81,30 @@ fn enregistrer(requete: Request<'_>) -> Result<(), String> {
     }
 }
 
+/// Page du projet, seule adresse que l'interface peut ouvrir.
+const PROJET: &str = "https://github.com/cosmicsoap/calc-machine";
+
+/// Ouvre une page du projet dans le navigateur.
+#[tauri::command]
+fn ouvrir_lien(app: tauri::AppHandle, adresse: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let du_projet = adresse
+        .strip_prefix(PROJET)
+        .is_some_and(|suite| suite.is_empty() || suite.starts_with('/'));
+    if !du_projet {
+        return Err("Adresse refusée".into());
+    }
+    app.opener()
+        .open_url(adresse, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+/// Système et processeur, pour signaler un problème.
+#[tauri::command]
+fn systeme() -> String {
+    format!("{} ({})", std::env::consts::OS, std::env::consts::ARCH)
+}
+
 /// Décode un texte produit par encodeURIComponent.
 fn decoder(texte: &str) -> Option<String> {
     let mut octets = Vec::with_capacity(texte.len());
@@ -100,9 +124,14 @@ fn decoder(texte: &str) -> Option<String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             ouvrir,
             enregistrer,
+            ouvrir_lien,
+            systeme,
             brouillons::nouveau_brouillon,
             brouillons::retirer_brouillon,
             brouillons::fichier_present,

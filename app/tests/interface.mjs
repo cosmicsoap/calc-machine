@@ -394,6 +394,96 @@ await test("liste déroulante : plage d'une autre feuille, lignes insérées", a
   }
 });
 
+await test("aide : guide dans son onglet, raccourcis, à propos", async (page, { type, k, shown, go }) => {
+  const help = async (label) => {
+    await page.locator(".menubar-item", { hasText: "Aide" }).click();
+    await page.locator(".menu-item", { hasText: label }).click();
+  };
+  await type("A1", "avant");
+  await help("Guide de");
+  assert.equal(await page.textContent("#guide-page h1"), "Bienvenue dans Calc machine");
+  assert.equal(await page.isVisible("#toolbar"), false);
+  await page.locator("#guide-list .tab-row", { hasText: "Formules" }).click();
+  assert.match(await page.textContent("#guide-page table"), /SOMME/);
+  // Ni la frappe ni les raccourcis de la grille ne touchent au classeur caché.
+  await k.type("xyz");
+  await k.press("Control+a");
+  await k.press("Delete");
+  await page.locator(".menubar-item", { hasText: "Édition" }).click();
+  assert.equal(await page.locator(".menu-item:not(:disabled)").count(), 0);
+  await k.press("Escape");
+  await page.locator(".doc-tab").first().click();
+  assert.equal(await page.isVisible("#guide-page"), false);
+  assert.equal(await shown("A1"), "avant");
+  await help("Nouveautés");
+  assert.equal(await page.textContent("#guide-page h1"), "Nouveautés");
+  assert.equal(await page.locator(".doc-tab").count(), 2);
+  await k.press("Control+w");
+  assert.deepEqual(await page.locator(".doc-tab-name").allTextContents(), ["Sans titre"]);
+  await go("B1");
+  await k.press("Control+/");
+  assert.match(await page.textContent("#shortcuts-list"), /EnregistrerCtrl\+S/);
+  assert.doesNotMatch(await page.textContent("#shortcuts-list"), /14:30/);
+  await k.press("Escape");
+  await help("À propos");
+  await page.click("#about-licences");
+  assert.match(await page.textContent("#guide-page"), /SIL Open Font License/i);
+  await help("Signaler");
+  await page.fill("#report-text", "La colonne & la ligne");
+  await page.click("#report-send");
+  const link = new URL(await page.evaluate(() => window.__link));
+  assert.equal(link.searchParams.get("title"), "La colonne & la ligne");
+  assert.match(link.searchParams.get("body"), /linux \(x86_64\)/);
+});
+
+await test("premier lancement, puis nouveautés après une mise à jour", async (page) => {
+  const start = async (version) => {
+    await page.addInitScript((v) => (window.__version = v), version);
+    await page.reload();
+    await page.waitForSelector(".doc-tab");
+    await page.waitForTimeout(150);
+    return page.evaluate(() => (document.querySelector("#guide-page").hidden ? "" : document.querySelector("#guide-page h1").textContent));
+  };
+  assert.equal(await start("0.1.7"), "Bienvenue dans Calc machine");
+  assert.equal(await start("0.1.7"), "");
+  assert.equal(await start("0.1.8"), "Nouveautés");
+  assert.match(await page.textContent("#guide-page"), /version 0\.1\.8/);
+});
+
+await test("mise à jour : proposée, enregistre avant d'installer", async (page, { type }) => {
+  const calls = () => page.evaluate(() => window.__calls.filter((c) => /updater|process|enregistrer/.test(c)));
+  const search = async () => {
+    await page.locator(".menubar-item", { hasText: "Aide" }).click();
+    await page.locator(".menu-item", { hasText: "Rechercher des mises" }).click();
+    await page.waitForSelector("#message[open]");
+  };
+  await search();
+  assert.match(await page.textContent("#message-title"), /est à jour/);
+  await page.click("#message button.primary");
+  await page.evaluate(() => (window.__update = { rid: 1, currentVersion: "0.1.7", version: "0.1.8", rawJson: {} }));
+  await search();
+  await page.locator("#message button", { hasText: "Plus tard" }).click();
+  assert.ok(!(await calls()).includes("plugin:updater|download"));
+  await type("A1", "à garder");
+  await search();
+  await page.click("#message button.primary");
+  await page.waitForFunction(() => window.__calls.includes("plugin:process|restart"));
+  const done = await calls();
+  assert.ok(done.indexOf("enregistrer") >= 0 && done.indexOf("enregistrer") < done.indexOf("plugin:updater|install"), done.join());
+  // Un échec après l'accord se voit ; rien n'est installé si un classeur n'est pas écrit.
+  await page.evaluate(() => (window.__updateFails = true));
+  await search();
+  await page.click("#message button.primary");
+  await page.waitForFunction(() => /signature invalide/.test(document.querySelector("#message-body").textContent));
+  await page.click("#message button.primary");
+  await page.evaluate(() => ((window.__fail = true), (window.__calls.length = 0)));
+  await type("A2", "x");
+  await search();
+  await page.click("#message button.primary");
+  await page.waitForFunction(() => /mise à jour est annulée/.test(document.querySelector("#message-body").textContent));
+  assert.ok(!(await calls()).includes("plugin:updater|install"));
+});
+
 await browser.close();
 await server.close();
 console.log(failures ? `${failures} échec(s)` : "Tout passe");

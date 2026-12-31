@@ -19,6 +19,20 @@
     async invoke(command, args, options) {
       calls.push(command);
       switch (command) {
+        case "plugin:app|version":
+          return window.__version ?? null;
+        case "plugin:updater|check":
+          return window.__update ?? null;
+        case "plugin:updater|download":
+          return 7;
+        case "plugin:updater|install":
+          if (window.__updateFails) throw "signature invalide";
+          return;
+        case "systeme":
+          return "linux (x86_64)";
+        case "ouvrir_lien":
+          window.__link = args.adresse;
+          return;
         case "enregistrer": {
           if (window.__fail) throw "Disque plein";
           files.set(decodeURIComponent(options.headers.chemin), new Uint8Array(args));

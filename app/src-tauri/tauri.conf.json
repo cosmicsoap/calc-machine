@@ -34,5 +34,12 @@
       "signingIdentity": "-",
       "minimumSystemVersion": "11.0"
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU5RDQ4MTJDMjg5RUMwM0QKUldROXdKNG9MSUhVNlM1eTZ5aW9ua2F1Tks5UVVWK1NHZ2ZXbUJzWUM4WHBxTTB3MzZXR0ZtMVAK",
+      "endpoints": ["https://github.com/cosmicsoap/calc-machine/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
   }
 }

@@ -1,0 +1,110 @@
+## Bienvenue dans Calc machine
+
+Calc machine est un tableur **local**. Tout se passe sur votre ordinateur : pas de compte, pas de connexion nécessaire, vos classeurs restent chez vous.
+
+Le guide a son propre onglet en haut de la fenêtre. Pour revenir à votre classeur, cliquez sur le sien. Il se rouvre par **Aide > Guide de Calc machine**, et **Nouveautés** liste ce qui a changé à chaque mise à jour.
+
+### En bref
+
+- Des **formules en français**, avec les noms de fonctions d'Excel : `=SOMME(A1:A9)`, `=SI(B2>10;"oui";"non")`.
+- Plusieurs **feuilles** par classeur, et plusieurs classeurs ouverts à la fois.
+- Des **listes déroulantes**, des bordures, des couleurs, des formats de nombre et de date.
+- L'ouverture des fichiers **Excel (.xlsx)**, sans jamais modifier l'original, et l'export vers Excel.
+- L'enregistrement automatique, et des mises à jour automatiques.
+
+Les raccourcis sont écrits pour Mac (⌘). Sur Windows et Linux, utilisez **Ctrl** à la place de ⌘. La liste complète, écrite pour votre ordinateur, est dans **Aide > Raccourcis clavier** (⌘/).
+
+## Écrire dans les cellules
+
+- Cliquez sur une cellule et tapez : le nouveau contenu remplace l'ancien. **Entrée** valide et descend, **Tab** valide et va à droite, **Échap** annule.
+- Pour modifier sans tout retaper, faites un **double-clic** sur la cellule, appuyez sur **F2**, ou utilisez la barre de formule, sous la barre d'outils.
+- Après une série de **Tab**, **Entrée** revient sous la première cellule de la ligne : pratique pour remplir un tableau ligne par ligne.
+- **⌥ + Entrée** (Alt + Entrée) va à la ligne dans la cellule.
+- La case à gauche de la barre de formule montre la cellule active. Tapez-y `D12` ou `A1:C5` pour y aller.
+
+### Recopier
+
+Tirez le petit carré en bas à droite de la sélection. Les formules s'adaptent à leur nouvelle place, et une suite comme 1, 2, 3 continue.
+
+### Lignes et colonnes
+
+- Tirez le bord d'un en-tête pour changer une largeur ou une hauteur. Un **double-clic** sur ce bord l'ajuste au contenu.
+- Un **clic droit** sur un en-tête permet d'insérer, supprimer ou masquer.
+- **Affichage > Figer** garde à l'écran les premières lignes et colonnes quand la feuille défile.
+
+## Formules
+
+Une formule commence par `=`. Les fonctions portent leur nom français et les arguments sont séparés par des points-virgules.
+
+| Formule | Résultat |
+|---|---|
+| `=SOMME(B2:B9)` | la somme des cellules |
+| `=MOYENNE(B2:B9)` | la moyenne |
+| `=NB.SI(C2:C50;"Payé")` | le nombre de cellules qui contiennent « Payé » |
+| `=SI(B2>100;"cher";"ok")` | une valeur ou l'autre, selon la condition |
+| `=RECHERCHEV(A2;Tarifs!A:C;3;FAUX)` | une valeur trouvée dans un tableau |
+
+- Pendant que vous écrivez une formule, **cliquez sur une cellule** ou tirez sur une plage pour la citer. Chaque plage citée prend une couleur dans la grille.
+- Pour citer une autre feuille, écrivez son nom suivi de `!` : `=Janvier!B4`. S'il contient une espace : `='Mes listes'!A2`.
+- Le signe `$` garde une ligne ou une colonne fixe quand on recopie : `$B$1`.
+- Le bouton **Σ** écrit la somme des nombres au-dessus de la cellule.
+
+Une cellule qui affiche `#####` contient un nombre trop large : élargissez la colonne.
+
+## Listes déroulantes
+
+Une cellule à liste montre une petite flèche. Cliquez dessus pour choisir, ou tapez le début du mot : la liste se réduit pendant la frappe. **⌥ + ↓** (Alt + ↓) l'ouvre au clavier.
+
+Pour en créer une, sélectionnez les cellules puis **Insertion > Liste déroulante…** :
+
+- écrivez les choix, **un par ligne** ;
+- ou indiquez les cellules qui les contiennent, par exemple `Listes!A2:A20`. Un choix ajouté dans ces cellules apparaît alors partout ;
+- **Refuser les autres valeurs** interdit d'écrire autre chose que les choix de la liste.
+
+La même fenêtre sert à modifier ou à retirer la liste. Copier une cellule ne copie pas encore sa liste.
+
+## Mise en forme
+
+- La barre d'outils donne le gras (⌘B), l'italique (⌘I), le souligné (⌘U), la police, la taille, les couleurs, les bordures, la fusion de cellules, l'alignement et le retour à la ligne.
+- **€**, **%** et **123** choisissent le format des nombres et des dates ; `,0←` et `,00→` retirent ou ajoutent une décimale. Le format change l'affichage, pas la valeur.
+- **Format > Effacer la mise en forme** (⌘\\) remet les cellules à zéro sans toucher à leur contenu.
+- La police de base est **Lexend**, comme dans Typing Machine.
+- **Affichage > Thème** passe en mode sombre. **Garder la grille blanche** n'assombrit que le reste de la fenêtre.
+
+## Feuilles et classeurs
+
+- Les feuilles sont dans le panneau de gauche. **+** en ajoute une, un **double-clic** sur son nom la renomme, et **⋮** montre les autres actions.
+- Chaque classeur ouvert a son onglet en haut de la fenêtre. Ils reviennent tous au lancement suivant.
+
+### Enregistrement
+
+Calc machine **enregistre tout seul**, moins d'une seconde après chaque modification. Un classeur sans nom est gardé comme brouillon sur votre ordinateur. **Fichier > Enregistrer** (⌘S) lui donne un nom et un dossier, au format **.calc**.
+
+## Fichiers Excel
+
+**Fichier > Ouvrir…** (⌘O) ouvre aussi les fichiers **.xlsx**. Vous travaillez toujours sur une **copie** : le fichier d'origine n'est jamais modifié.
+
+- Les valeurs, les formules, la mise en forme, les volets figés et les listes déroulantes sont repris.
+- La police la plus utilisée du fichier est remplacée par Lexend ; les autres restent.
+- Les graphiques, les images, les commentaires, les tableaux croisés et les macros ne sont pas repris. Si le fichier en contient, Calc machine vous le dit à l'ouverture.
+
+**Fichier > Exporter en Excel** crée un nouveau fichier .xlsx.
+
+## Mises à jour
+
+Au lancement, Calc machine regarde s'il existe une nouvelle version. S'il y en a une, il vous propose de l'installer : vos classeurs sont enregistrés, puis l'application redémarre. Rien ne s'installe sans votre accord.
+
+- **Aide > Rechercher des mises à jour…** vérifie tout de suite.
+- C'est la seule fois où Calc machine se connecte à internet. Sans connexion, tout le reste fonctionne.
+
+**Aide > Signaler un problème…** prépare un message avec la version et le système, puis ouvre la page du projet sur GitHub, où il faut un compte. Rien n'est envoyé sans vous, et vos classeurs n'y sont jamais joints.
+
+## Licences
+
+Calc machine s'appuie sur ces logiciels et polices libres :
+
+- **IronCalc**, moteur de calcul : licences MIT et Apache 2.0
+- **Tauri**, fenêtre et installation : licences MIT et Apache 2.0
+- **SQLite**, format des fichiers .calc : domaine public
+- **rusqlite**, **zip**, **roxmltree**, **serde**, **thiserror** et **marked** : licence MIT
+- **Lexend**, police : licence SIL Open Font License 1.1

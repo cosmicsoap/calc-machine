@@ -1,8 +1,12 @@
 # Teste puis fabrique les applications Mac (.dmg), Windows (.exe) et Linux
-# (.AppImage), et les publie dans la release « Prototype » du dépôt.
+# (.AppImage), et les publie dans la release « Dernière version ».
 #
-# Lancement manuel seulement (onglet Actions, « Run workflow ») : le dépôt est
-# privé et les minutes de fabrication sont comptées, celles du Mac dix fois.
+# Lancement manuel seulement (onglet Actions, « Run workflow ») : chaque
+# publication est proposée aux applications déjà installées.
+#
+# Version : 0.1.<numéro de la fabrication>. Avec le secret
+# TAURI_SIGNING_PRIVATE_KEY, les fichiers de mise à jour sont signés et
+# « latest.json » est publié ; sans lui, pas de mise à jour automatique.
 name: Applications
 
 on:
@@ -10,6 +14,11 @@ on:
 
 permissions:
   contents: write
+
+env:
+  VERSION: 0.1.${{ github.run_number }}
+  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
 
 concurrency:
   group: applications
@@ -55,34 +64,81 @@ jobs:
         run: cargo test --release -p cm-fichier -p cm-io-xlsx
       - name: Fabriquer l'application
         working-directory: app
-        run: npx tauri build ${{ matrix.options }}
+        run: |
+          node scripts/config-fabrication.mjs > src-tauri/fabrication.json
+          npx tauri build ${{ matrix.options }} --config src-tauri/fabrication.json
       - name: Renommer
         run: |
           f=$(find target -path '*release/bundle*' -name '*.${{ matrix.extension }}' | head -n 1)
           test -n "$f"
+          # Mise à jour : archive à part sur Mac, installateur lui-même ailleurs.
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            if [ "${{ matrix.nom }}" = mac ]; then
+              dir=target/universal-apple-darwin/release/bundle/macos
+              mv "$dir"/*.app.tar.gz Calc-machine-mac.app.tar.gz
+              mv "$dir"/*.app.tar.gz.sig Calc-machine-mac.app.tar.gz.sig
+            else
+              mv "$f.sig" Calc-machine-${{ matrix.nom }}.${{ matrix.extension }}.sig
+            fi
+          fi
           mv "$f" Calc-machine-${{ matrix.nom }}.${{ matrix.extension }}
+          ls -lh Calc-machine-*
       - uses: actions/upload-artifact@v4
         with:
           name: Calc-machine-${{ matrix.nom }}
           path: Calc-machine-*
 
   publier:
+    # Seulement si les trois machines ont réussi : une version incomplète
+    # serait proposée à tout le monde.
     needs: fabriquer
-    # Publie ce qui a réussi, même si une des trois machines a échoué ou manqué.
-    if: always()
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+      - name: Décrire la version
         run: |
-          ls Calc-machine-*
-          gh release view prototype >/dev/null 2>&1 ||
-            gh release create prototype --target "$GITHUB_SHA" --prerelease --title "Prototype" --notes ""
-          for f in Calc-machine-*; do
-            gh release upload prototype "$f#$f (${GITHUB_SHA::7})" --clobber
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::warning::Pas de signatures : pas de mise à jour automatique pour cette version."
+            exit 0
+          fi
+          jq -n \
+            --arg version "$VERSION" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg base "https://github.com/$GH_REPO/releases/download/derniere-version" \
+            --arg mac "$(cat Calc-machine-mac.app.tar.gz.sig)" \
+            --arg windows "$(cat Calc-machine-windows.exe.sig)" \
+            --arg linux "$(cat Calc-machine-linux.AppImage.sig)" \
+            '{version: $version, pub_date: $date, notes: "",
+              platforms: {
+                "darwin-aarch64": {signature: $mac, url: "\($base)/Calc-machine-mac.app.tar.gz"},
+                "darwin-x86_64": {signature: $mac, url: "\($base)/Calc-machine-mac.app.tar.gz"},
+                "windows-x86_64": {signature: $windows, url: "\($base)/Calc-machine-windows.exe"},
+                "linux-x86_64": {signature: $linux, url: "\($base)/Calc-machine-linux.AppImage"}
+              }}' | tee latest.json
+      - name: Remplacer « Dernière version »
+        run: |
+          rm -f Calc-machine-*.sig
+          gh release delete derniere-version --yes --cleanup-tag || true
+          gh release create derniere-version Calc-machine-* $(ls latest.json 2>/dev/null) \
+            --target "$GITHUB_SHA" \
+            --title "Dernière version ($VERSION)" \
+            --latest \
+            --notes "Commit ${GITHUB_SHA::7}.
+
+          - **Mac** : Calc-machine-mac.dmg (Apple M1, M2… et Intel, macOS 11 ou plus récent).
+          - **Windows** : Calc-machine-windows.exe (Windows 10 ou 11).
+          - **Linux** : Calc-machine-linux.AppImage (à rendre exécutable).
+
+          Applications non signées : au premier lancement, macOS et Windows demandent une confirmation."
+          # La release peut rester en brouillon, donc invisible : publication
+          # explicite, puis vérification.
+          for i in 1 2 3 4 5; do
+            gh release edit derniere-version --draft=false --latest && break
+            sleep 5
           done
-          gh release edit prototype --draft=false --notes "Applications non signées : au premier lancement, macOS et Windows demandent une confirmation. Le commit d'origine est indiqué à côté de chaque fichier."
+          test "$(gh release view derniere-version --json isDraft -q .isDraft)" = "false"

@@ -94,10 +94,15 @@
           <button class="round" id="sheet-add" data-icon="plus" title="Ajouter une feuille"></button>
         </div>
         <ul class="tab-tree" id="sheet-list" role="tablist" aria-label="Feuilles" aria-orientation="vertical"></ul>
+        <div id="guide-panel" class="guide-panel" hidden>
+          <div class="panel-title"><h2>Guide</h2></div>
+          <ul class="tab-tree" id="guide-list" role="tablist" aria-label="Guide" aria-orientation="vertical"></ul>
+        </div>
       </aside>
       <button class="panel-show" id="panel-show" data-icon="panel" title="Afficher les feuilles (⇧⌘O)" hidden></button>
       <main class="grid-frame">
         <div class="grid" id="grid"></div>
+        <div class="guide-page" id="guide-page" tabindex="-1" hidden></div>
       </main>
     </div>
 
@@ -106,6 +111,47 @@
         <h2 id="message-title"></h2>
         <div id="message-body"></div>
         <menu id="message-buttons"></menu>
+      </form>
+    </dialog>
+
+    <dialog id="shortcuts-dialog">
+      <form method="dialog" class="shortcuts">
+        <h2>Raccourcis clavier</h2>
+        <div id="shortcuts-list" class="shortcuts-list" tabindex="0"></div>
+        <menu>
+          <button value="ok" type="submit" class="primary" autofocus>Fermer</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <dialog id="about-dialog">
+      <form method="dialog" class="about">
+        <span class="about-logo" data-icon="doc"></span>
+        <h2>Calc machine</h2>
+        <p id="about-version" class="about-version"></p>
+        <p>Un tableur de plus, mais sans internet et sans abonnement.</p>
+        <div class="about-links">
+          <button type="button" id="about-news" class="link-button">Nouveautés</button>
+          <button type="button" id="about-licences" class="link-button">Licences des logiciels inclus</button>
+          <button type="button" id="about-project" class="link-button">Page du projet</button>
+        </div>
+        <menu>
+          <button value="ok" type="submit" class="primary" autofocus>Fermer</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <dialog id="report-dialog">
+      <form method="dialog" class="list-form report-form">
+        <h2>Signaler un problème</h2>
+        <label><span>Que s'est-il passé ? Que faisiez-vous juste avant ?</span><textarea id="report-text"></textarea></label>
+        <pre id="report-infos" class="report-infos"></pre>
+        <p>Une page GitHub s'ouvre, déjà remplie : relisez-la, puis envoyez-la. Elle est publique et demande un compte GitHub. Vos classeurs n'y sont jamais joints.</p>
+        <p id="report-status" role="status"></p>
+        <menu>
+          <button value="" type="submit">Annuler</button>
+          <button type="button" id="report-send" class="primary">Ouvrir la page GitHub</button>
+        </menu>
       </form>
     </dialog>
     <script type="module" src="/src/main.ts"></script>

@@ -1,0 +1,11 @@
+## 31 décembre 2026
+
+- **Un menu Aide** : le guide, la liste des raccourcis clavier, les nouveautés, le signalement d'un problème et la fenêtre À propos. Le guide a son propre onglet et s'ouvre au premier lancement.
+- **Mises à jour automatiques** : au lancement, Calc machine propose d'installer la nouvelle version s'il y en a une. **Aide > Rechercher des mises à jour…** vérifie tout de suite.
+- **Listes déroulantes** : elles sont reprises des fichiers Excel, et **Insertion > Liste déroulante…** permet d'en créer. Elles sont gardées à l'export Excel.
+- **Lexend** est la police de base, y compris à l'ouverture d'un fichier Excel.
+- Correction : quand la feuille défilait, le contenu des colonnes passait par-dessus les **colonnes figées**.
+
+## 30 décembre 2026
+
+- **Première version** : formules en français, plusieurs feuilles et classeurs, mise en forme, enregistrement automatique, ouverture et export des fichiers Excel.
