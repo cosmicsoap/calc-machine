@@ -14,7 +14,7 @@ const target = resolve(process.argv[2] ?? "Essai Calc machine.calc");
 await init({ module_or_path: readFileSync(here("../node_modules/@ironcalc/wasm/wasm_bg.wasm")) });
 const server = await createServer({ root: here(".."), server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", optimizeDeps: { noDiscovery: true }, logLevel: "error" });
 const load = (path) => server.ssrLoadModule(path);
-const [{ newWorkbook }, tables, { setList }, { addChart }, { group }, analyse] = await Promise.all(["/src/moteur.ts", "/src/tables.ts", "/src/listes.ts", "/src/graphiques.ts", "/src/groupe.ts", "/src/analyse.ts"].map(load));
+const [{ newWorkbook }, tables, { setList }, { addChart }, { group }, analyse, couleurs, { CHECKBOX, writeCheck }, { setNote }] = await Promise.all(["/src/moteur.ts", "/src/tables.ts", "/src/listes.ts", "/src/graphiques.ts", "/src/groupe.ts", "/src/analyse.ts", "/src/couleurs.ts", "/src/regles.ts", "/src/notes.ts"].map(load));
 
 const book = newWorkbook("Essai Calc machine");
 const letter = (c) => String.fromCharCode(64 + c);
@@ -39,6 +39,14 @@ const style = (at, row, column, height, width, settings) => {
 // --- À essayer ----------------------------------------------------------------------------
 
 const STEPS = [
+  ["Couleurs automatiques", "Offres", "Change une décision en « Écarté ».", "Toute la ligne devient grise et barrée."],
+  ["Couleurs automatiques", "Offres", "Clique sur une case « Refusé », puis Format > Couleurs automatiques… > Ajouter une règle.", "La fenêtre propose déjà la ligne et la valeur. Choisis une couleur, puis Ajouter."],
+  ["Liens", "Offres", "Survole une case de la colonne Lien, puis clique sur l'adresse.", "Le navigateur s'ouvre sur exemple.fr. Le crayon modifie le lien."],
+  ["Cases à cocher", "Offres", "Clique sur une case de la colonne Relancé, puis essaie la barre d'espace.", "Elle se coche et se décoche, et le compte à droite suit."],
+  ["Règles de saisie", "Offres", "Écris 15 dans la colonne Intérêt.", "La valeur est refusée : il faut un nombre entre 0 et 10."],
+  ["Notes", "Offres", "Survole la case au petit coin orange, puis ajoute une note ailleurs avec Insertion > Note…", "La note s'affiche à côté de la case, et suit sa ligne quand tu tries."],
+  ["Reprise d'Excel", "Toutes", "Ouvre ton vrai suivi de candidatures avec Fichier > Ouvrir…", "Ses liens, ses couleurs et ses commentaires sont là. Ton fichier d'origine ne change pas."],
+  ["Quitter", "Toutes", "⌘Q, puis rouvre l'application.", "Tout est là, même ce que tu venais d'écrire."],
   ["Formules", "Budget", "Change un montant de la colonne B.", "Le total, le reste et les graphiques suivent."],
   ["Formules", "Budget", "Dans une case vide, écris =SOMME(B2:B7) puis Entrée.", "Le total des dépenses prévues : 1 385."],
   ["Recopier", "Budget", "Tire vers le bas le petit carré de la case D2.", "La formule s'adapte à chaque ligne."],
@@ -89,6 +97,30 @@ style(todo, 2, 1, 2, 6, { "font.b": "false" });
 style(todo, 1, 1, 1, 1, { "font.size": "18", "font.b": "true" });
 book.setRowsHeight(todo, 1, 1, 34);
 setList(book, todo, { r1: 5, c1: 3, r2: last, c2: 3 }, { values: ["OK", "Problème", "Pas compris"] }, true);
+
+// --- Offres ----------------------------------------------------------------------------------
+
+const DECISIONS = ["À étudier", "Envoyé", "Écarté", "Refusé"];
+const offers = [
+  ["Maquettiste", "voir l'offre", "14/12/2026", 1, 8, 0], ["Graphiste", "voir l'offre", "09/12/2026", 1, 7, 1], ["Vente en boutique", "voir l'offre", "", 2, 3, 0],
+  ["Mise en page", "voir l'offre", "28/11/2026", 3, 6, 1], ["Illustration", "voir l'offre", "", 0, 9, 0], ["Accueil", "voir l'offre", "", 2, 2, 0], ["Webdesign", "voir l'offre", "18/12/2026", 1, 10, 0],
+];
+const offersAt = sheet(
+  "Offres",
+  [170, 110, 110, 110, 85, 85, 20, 125, 50],
+  [["Poste", "Lien", "Envoyé le", "Décision", "Intérêt", "Relancé"], ...offers.map(([job, link, sent, decision, mark, again]) => [job, link, sent, DECISIONS[decision], mark, again ? "TRUE" : "FALSE"])],
+);
+style(offersAt, 1, 7, 1, 3, { "fill.color": "" });
+book.setUserInput(offersAt, 2, 8, "Déjà relancés");
+book.setUserInput(offersAt, 2, 9, "=NB.SI(F2:F40;VRAI)");
+offers.forEach((_, i) => book.setCellLink(offersAt, i + 2, 2, { type: "External", target: `https://exemple.fr/offre-${i + 1}`, tooltip: null }));
+setList(book, offersAt, { r1: 2, c1: 4, r2: 40, c2: 4 }, { values: DECISIONS }, true);
+setList(book, offersAt, { r1: 2, c1: 5, r2: 40, c2: 5 }, { values: writeCheck({ kind: "regle", type: "nombre", operator: "entre", limits: [0, 10], message: "" }) }, true);
+setList(book, offersAt, { r1: 2, c1: 6, r2: 40, c2: 6 }, { values: CHECKBOX }, true);
+setNote(book, offersAt, 2, 1, "Rappeler lundi matin, avant 10 h.");
+const offerRows = { r1: 2, c1: 1, r2: 40, c2: 6 };
+const grey = { kind: "style", column: 4, when: "egal", values: ["Écarté"], look: { fill: "#e8eaed", ink: "#6b7280", bold: false, strike: true } };
+couleurs.saveColor(book, offersAt, offerRows, couleurs.buildRule(offerRows, grey));
 
 // --- Budget ----------------------------------------------------------------------------------
 
