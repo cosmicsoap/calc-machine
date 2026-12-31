@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "licences": "node scripts/licences.mjs",
     "tauri": "tauri",
     "test": "node tests/interface.mjs"
   },

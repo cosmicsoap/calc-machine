@@ -37,3 +37,10 @@ affiché dans l'application, comme `docs/guide.md`.
 Les mises à jour sont signées par la clé du secret `TAURI_SIGNING_PRIVATE_KEY`
 (clé publique dans `tauri.conf.json`). Si cette clé est perdue, les applications
 installées ne peuvent plus se mettre à jour toutes seules.
+
+## Licences des logiciels inclus
+
+Elles sont affichées dans Aide > Guide > Licences. Après un changement de
+dépendance, refaire la liste :
+
+    cd app && npm run licences

@@ -41,10 +41,12 @@ function sections(markdown: string): Section[] {
 
 const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 
-function allSections(version: string): Section[] {
+async function allSections(version: string): Promise<Section[]> {
   const list = sections(guide);
   const licences = list.at(-1)!;
-  licences.html += `<h3>Lexend</h3><pre>${escapeHtml(lexend)}</pre>`;
+  // Long texte, chargé seulement avec le guide.
+  const software = (await import("../../../docs/licences.txt?raw")).default;
+  licences.html += `<h3>Lexend</h3><pre>${escapeHtml(lexend)}</pre><h3>Tous les logiciels inclus</h3><pre>${escapeHtml(software)}</pre>`;
   const news = sections(changelog).map((s) => `<h3>${escapeHtml(s.title)}</h3>${s.html}`);
   const intro = version ? `<p>Vous utilisez la version <strong>${escapeHtml(version)}</strong>.</p>` : "";
   list.splice(1, 0, { title: NEWS, html: intro + news.join("") });
@@ -63,7 +65,7 @@ export class Guide {
 
   /** Affiche le guide, à la section donnée ou là où on l'avait laissé. */
   async open(title?: string) {
-    if (!this.list.length) this.list = allSections(await appVersion());
+    if (!this.list.length) this.list = await allSections(await appVersion());
     const index = this.list.findIndex((s) => s.title === title);
     if (index >= 0) this.at = index;
     this.opened = true;

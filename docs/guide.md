@@ -101,10 +101,12 @@ Au lancement, Calc machine regarde s'il existe une nouvelle version. S'il y en a
 
 ## Licences
 
-Calc machine s'appuie sur ces logiciels et polices libres :
+Calc machine inclut ces logiciels et polices libres :
 
 - **IronCalc**, moteur de calcul : licences MIT et Apache 2.0
-- **Tauri**, fenêtre et installation : licences MIT et Apache 2.0
+- **Tauri**, fenêtre, installation et mises à jour : licences MIT et Apache 2.0
 - **SQLite**, format des fichiers .calc : domaine public
-- **rusqlite**, **zip**, **roxmltree**, **serde**, **thiserror** et **marked** : licence MIT
+- **marked**, affichage de ce guide : licence MIT
 - **Lexend**, police : licence SIL Open Font License 1.1
+
+Ils s'appuient eux-mêmes sur d'autres logiciels libres. Le texte complet de toutes les licences est ci-dessous.

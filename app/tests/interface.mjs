@@ -424,10 +424,12 @@ await test("aide : guide dans son onglet, raccourcis, à propos", async (page, {
   await k.press("Control+/");
   assert.match(await page.textContent("#shortcuts-list"), /EnregistrerCtrl\+S/);
   assert.doesNotMatch(await page.textContent("#shortcuts-list"), /14:30/);
+  assert.ok(await page.evaluate(() => { const l = document.querySelector(".shortcuts-scroll"); return l.scrollWidth <= l.clientWidth; }), "rien hors de vue");
   await k.press("Escape");
   await help("À propos");
   await page.click("#about-licences");
-  assert.match(await page.textContent("#guide-page"), /SIL Open Font License/i);
+  const licences = await page.textContent("#guide-page");
+  for (const text of [/SIL Open Font License/i, /ironcalc_base 0\./, /TERMS AND CONDITIONS FOR USE/, /Mozilla Public License/]) assert.match(licences, text);
   await help("Signaler");
   await page.fill("#report-text", "La colonne & la ligne");
   await page.click("#report-send");
