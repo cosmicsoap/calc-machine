@@ -513,7 +513,7 @@ await test("liste déroulante : créer, choisir, refuser", async (page, { go, k,
   await go("B5");
   await k.type("autre");
   await k.press("Enter");
-  assert.match(await page.textContent("#message-body"), /« autre » n'est pas dans la liste/);
+  assert.match(await page.textContent("#message-body"), /«\sautre\s» n'est pas dans la liste/);
   await page.click("#message button.primary");
   assert.equal(await content("B5"), "");
   // La poignée de recopie étend la liste, et le copier-coller l'emporte ailleurs.
@@ -961,6 +961,17 @@ await test("table : depuis un tableau, lien, formule et feuille", async (page, t
   await page.click(".tv-add");
   await column(page, "Lieu", "texte", ["column-calculated", true], ["column-formula", "[Client].[Ville]"]);
   assert.equal(await cell(page, 1, 6).textContent(), "Paris");
+  // Une colonne « Ville » peut citer la ville de l'autre table, et se modifier.
+  for (const now of ["Lieu", "Ville"]) {
+    await page.locator(".tv-title > button", { hasText: now }).click();
+    await page.locator(".menu-item", { hasText: "Modifier la colonne" }).click();
+    await page.fill("#column-name", "Ville");
+    assert.equal(await page.textContent(".tv-error"), "");
+    await page.click("#message button.primary");
+    await page.waitForTimeout(80);
+    assert.equal(await page.locator("#message[open]").count(), 0);
+  }
+  assert.match(await page.textContent(".tv-head"), /Ville/);
   await page.click(".tv-add");
   await column(page, "Contacts", "references", ["column-target", { label: "Clients" }]);
   await cell(page, 1, 7).click();

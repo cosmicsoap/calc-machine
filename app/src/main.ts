@@ -196,8 +196,10 @@ let settle: (() => void) | null = null;
 /** Boîte de dialogue. Renvoie la valeur du bouton, vide si on ferme. */
 function ask(title: string, body: Body, buttons: [string, string][]): Promise<string> {
   const dialog = $<HTMLDialogElement>("message");
-  $("message-title").textContent = title;
-  const parts = typeof body === "string" ? [Object.assign(document.createElement("p"), { textContent: body })] : body;
+  // Un guillemet ne reste pas seul au bout d'une ligne.
+  const solid = (text: string) => text.replace(/« /g, "«\u00a0").replace(/ ([»?!:;])/g, "\u00a0$1");
+  $("message-title").textContent = solid(title);
+  const parts = typeof body === "string" ? [Object.assign(document.createElement("p"), { textContent: solid(body) })] : body;
   $("message-body").replaceChildren(...parts);
   $("message-buttons").replaceChildren(
     ...buttons.map(([value, label], i) => {
@@ -1474,6 +1476,9 @@ $("sheet-add").addEventListener("click", () =>
 $("panel-hide").addEventListener("click", () => showPanel(false));
 $("panel-show").addEventListener("click", () => showPanel(true));
 
+/** Dernier raccourci traité par la page. */
+let taken = { key: "", time: 0 };
+
 // --- Raccourcis -------------------------------------------------------------------------------------
 
 document.addEventListener("keydown", (e) => {
@@ -1509,6 +1514,7 @@ document.addEventListener("keydown", (e) => {
   if (!action && !editor.editing && !inOther && !guide.shown) action = key === "x" && e.shiftKey && !special() ? () => toggle("font.strike") : inGrid[key];
   if (!action) return;
   e.preventDefault();
+  if (e.isTrusted) taken = { key, time: Date.now() };
   closeMenus();
   action();
 });
@@ -1555,7 +1561,8 @@ void listen<string>("menu", ({ payload }) => {
   if (payload === "quitter") return void quit();
   if (payload === "a_propos") return void (document.querySelector("dialog[open]") || openAbout());
   const [key, shiftKey, command] = ({ annuler: ["z", false, "undo"], retablir: ["z", true, "redo"], tout: ["a", false, "selectAll"], fermer: ["w", false, ""] } as Record<string, [string, boolean, string]>)[payload] ?? ["", false, ""];
-  if (!key) return;
+  // Déjà fait par la page : une seule touche ne doit pas annuler deux fois.
+  if (!key || (taken.key === key && Date.now() - taken.time < 300)) return;
   const target = document.activeElement ?? document.body;
   const free = target.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, [isMac ? "metaKey" : "ctrlKey"]: true, bubbles: true, cancelable: true }));
   if (free && command) document.execCommand(command);

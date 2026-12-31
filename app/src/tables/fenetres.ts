@@ -14,6 +14,10 @@ export const FORMATS: [string, string][] = [
   ["0.00%", "12,50 %"],
 ];
 
+/** Colonnes de la table citées par une formule. Dans [Client].[Ville], la seconde
+    est celle de l'autre table. */
+const citedAlone = (formula = "") => [...formula.matchAll(/(\.\s*)?\[([^\]]+)\]/g)].flatMap((m) => (m[1] ? [] : [m[2].trim().toLowerCase()]));
+
 /** Types possibles pour le résultat d'une formule. */
 const RESULTS: ColumnType[] = ["texte", "nombre", "date", "case"];
 
@@ -104,7 +108,7 @@ export async function askColumn(ask: Ask, book: Workbook, sheet: number, column:
     let problem = "";
     if (calculated.checked && RESULTS.includes(settings.type)) {
       problem = settings.formula ? formulaProblem(tables, table, { ...settings, id: -1, at: 0, width: 0 }) : "";
-      if (column && settings.formula?.match(/\[[^\]]+\]/g)?.some((m) => m.slice(1, -1).toLowerCase() === column.name.toLowerCase())) problem = "Une colonne ne peut pas se citer elle-même.";
+      if (column && citedAlone(settings.formula).includes(column.name.toLowerCase())) problem = "Une colonne ne peut pas se citer elle-même.";
     }
     error.textContent = problem;
     return problem;

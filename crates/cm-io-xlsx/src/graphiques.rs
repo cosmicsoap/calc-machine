@@ -28,7 +28,11 @@ use crate::listes::{
 };
 use crate::Erreur;
 
-const EMU: f64 = 9525.0;
+/// Unités d'Excel par pixel de l'application. Une colonne de 9 pixels y devient
+/// un caractère (7 pixels d'Excel), une ligne de 25 pixels 16 points : un
+/// graphique suit les mêmes proportions pour couvrir les mêmes cellules.
+const EMU_L: f64 = 9525.0 * 7.0 / 9.0;
+const EMU_H: f64 = 12700.0 * 16.0 / 25.0;
 const MAX_POINTS: i32 = 5000;
 /// Couleurs de l'interface, dans le même ordre (app/src/feuilles/trace-graphique.ts).
 const COULEURS: [&str; 8] = [
@@ -190,21 +194,23 @@ fn place(modele: &Model, feuille: u32, ancre: Node) -> Option<(Plage, [u32; 4])>
     let coin = |n: Node| -> Option<(i32, i32, f64, f64)> {
         let c = nombre(n, "col")? as i32 + 1;
         let l = nombre(n, "row")? as i32 + 1;
-        let dx = (nombre(n, "colOff").unwrap_or(0.0) / EMU).clamp(0.0, largeur(c));
-        let dy = (nombre(n, "rowOff").unwrap_or(0.0) / EMU).clamp(0.0, hauteur(l));
+        let dx = (nombre(n, "colOff").unwrap_or(0.0) / EMU_L).clamp(0.0, largeur(c));
+        let dy = (nombre(n, "rowOff").unwrap_or(0.0) / EMU_H).clamp(0.0, hauteur(l));
         Some((l, c, dx, dy))
     };
     let taille = |n: Node| {
-        let t = |nom| Some(n.attribute(nom)?.parse::<f64>().ok()? / EMU);
-        Some((t("cx")?, t("cy")?))
+        let t = |nom, emu: f64| Some(n.attribute(nom)?.parse::<f64>().ok()? / emu);
+        Some((t("cx", EMU_L)?, t("cy", EMU_H)?))
     };
     let (l, c, dx, dy) = match fils(ancre, "from") {
         Some(n) => coin(n)?,
         None => {
             // Position absolue : cherche la cellule.
             let n = fils(ancre, "pos")?;
-            let t = |nom| Some((n.attribute(nom)?.parse::<f64>().ok()? / EMU).clamp(0.0, 1e5));
-            let (mut x, mut y, mut l, mut c) = (t("x")?, t("y")?, 1, 1);
+            let t = |nom, emu: f64| {
+                Some((n.attribute(nom)?.parse::<f64>().ok()? / emu).clamp(0.0, 1e5))
+            };
+            let (mut x, mut y, mut l, mut c) = (t("x", EMU_L)?, t("y", EMU_H)?, 1, 1);
             while x >= largeur(c).max(1.0) {
                 x -= largeur(c).max(1.0);
                 c += 1;
@@ -746,12 +752,13 @@ pub fn ecrire(excel: Vec<u8>, modele: &Model, tous: &[Graphique]) -> Result<Vec<
         for (i, g) in siens.enumerate() {
             numero += 1;
             let r = i + 1;
-            let emu = |n: usize| n * EMU as usize;
+            let x = |n: usize| (n as f64 * EMU_L).round();
+            let y = |n: usize| (n as f64 * EMU_H).round();
             let [dx, dy, w, h] = g.place;
             let _ = write!(
                 dessin,
                 "<xdr:oneCellAnchor><xdr:from><xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:from><xdr:ext cx=\"{}\" cy=\"{}\"/><xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{}\" name=\"Graphique {r}\"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:chart xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" r:id=\"rId{r}\"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:oneCellAnchor>",
-                g.ancre.c1 - 1, emu(dx), g.ancre.l1 - 1, emu(dy), emu(w), emu(h), r + 1
+                g.ancre.c1 - 1, x(dx), g.ancre.l1 - 1, y(dy), x(w), y(h), r + 1
             );
             let _ = write!(liens_dessin, "<Relationship Id=\"rId{r}\" Type=\"{RELATIONS}/chart\" Target=\"../charts/chart{numero}.xml\"/>");
             let _ = write!(types, "<Override PartName=\"/xl/charts/chart{numero}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.drawingml.chart+xml\"/>");

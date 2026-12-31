@@ -151,15 +151,17 @@ class SheetPrinter extends Painter<Tracer> {
     ctx.save();
     // Un trait de plus à droite et en bas pour les bordures.
     this.paintCells(range, { left: left - 1, top: top - 1, right: box.right + 1, bottom: box.bottom + 1 }, { first: 1, last: LAST_COLUMN, gridLines });
+    // Sous les graphiques, qui peuvent commencer dans les lignes figées.
+    if (gridLines) {
+      ctx.fillStyle = this.colors.grid;
+      ctx.fillRect(left - 1, top - 1, 1, box.bottom - top + 1);
+      ctx.fillRect(left - 1, top - 1, box.right - left + 1, 1);
+    }
     for (const chart of this.charts) {
       const at = this.chartBox(chart);
       if (at.x < box.right && at.x + at.w > left && at.y < box.bottom && at.y + at.h > top) this.paintChart(chart, at);
     }
     ctx.restore();
-    if (!gridLines) return;
-    ctx.fillStyle = this.colors.grid;
-    ctx.fillRect(left - 1, top - 1, 1, box.bottom - top + 1);
-    ctx.fillRect(left - 1, top - 1, box.right - left + 1, 1);
   }
 }
 

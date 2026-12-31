@@ -1,8 +1,9 @@
 ## 31 décembre 2026
 
-- Corrections sur **Mac** : ⌘Z annule de nouveau dans les feuilles et les tables, ⌘A sélectionne toute la feuille, et ⌘Q enregistre avant de quitter. Les menus du système, et ses fenêtres Ouvrir et Enregistrer, sont en français.
+- Sur **Mac**, les menus du système et ses fenêtres Ouvrir et Enregistrer sont en français. ⌘A y sélectionne toute la feuille, ⌘W ferme le classeur et ⌘Q enregistre avant de quitter.
 - **Annuler** montre la feuille où le changement est défait, au lieu de le défaire sans rien dire dans une autre.
-- Corrections : le **calendrier** d'une table n'est plus coupé en bas de la fenêtre, un titre n'est plus caché par son bouton de **filtre**, et un long nom de fichier joint finit par des points de suspension.
+- Corrections : une **colonne calculée** pouvait être refusée quand elle citait une colonne du même nom dans une autre table. Dans un **PDF**, un trait ne barre plus les graphiques. À l'export **Excel**, les graphiques gardent leur place et ne se recouvrent plus.
+- Corrections d'aspect : le **calendrier** d'une table n'est plus coupé en bas de la fenêtre, un titre n'est plus caché par son bouton de **filtre**, et un long nom de fichier joint finit par des points de suspension.
 - **Tableaux croisés** : **Données > Tableau croisé…** résume un tableau ou une table par catégorie et par mois, en sommes, moyennes, nombres ou parts, sans formule.
 - **Tableaux de bord** : **Insertion > Tableau de bord** réunit sur une page des tableaux croisés, des graphiques, des chiffres, des listes et des textes, toujours à jour.
 - **Historique des versions** : **Fichier > Historique des versions…** montre ce qui a changé depuis chaque version, permet d'y revenir et d'en garder sous un nom.

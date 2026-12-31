@@ -124,9 +124,43 @@ fn convertir(octets: &[u8], garder: bool) -> Result<Copie, Erreur> {
     let excel = save_xlsx_to_writer(&modele, Cursor::new(Vec::new()))
         .map(Cursor::into_inner)
         .map_err(|e| Erreur::Ecriture(e.to_string()))?;
+    let excel = tailles_par_defaut(excel)?;
     let excel = listes::ecrire(excel, &validations)?;
     let octets = graphiques::ecrire(excel, &modele, &graphiques)?;
     Ok(Copie { octets, tables })
+}
+
+/// Donne aux lignes et aux colonnes laissées telles quelles la taille qu'elles
+/// ont dans l'application. Le moteur ne l'écrit pas, et celle d'Excel est autre.
+fn tailles_par_defaut(excel: Vec<u8>) -> Result<Vec<u8>, Erreur> {
+    let ecriture = |e: &dyn std::fmt::Display| Erreur::Ecriture(e.to_string());
+    let mut archive =
+        zip::ZipArchive::new(Cursor::new(excel.as_slice())).map_err(|e| ecriture(&e))?;
+    let mut sortie = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for i in 0..archive.len() {
+        let mut fichier = archive.by_index(i).map_err(|e| ecriture(&e))?;
+        let nom = fichier.name().to_string();
+        if !nom.starts_with("xl/worksheets/sheet") {
+            drop(fichier);
+            let brut = archive.by_index_raw(i).map_err(|e| ecriture(&e))?;
+            sortie.raw_copy_file(brut).map_err(|e| ecriture(&e))?;
+            continue;
+        }
+        let mut xml = String::new();
+        std::io::Read::read_to_string(&mut fichier, &mut xml).map_err(|e| ecriture(&e))?;
+        if !xml.contains("<sheetFormatPr") {
+            xml = xml.replacen(
+                "</sheetViews>",
+                "</sheetViews><sheetFormatPr defaultColWidth=\"10\" defaultRowHeight=\"16\" customHeight=\"1\"/>",
+                1,
+            );
+        }
+        sortie
+            .start_file(nom, zip::write::SimpleFileOptions::default())
+            .map_err(|e| ecriture(&e))?;
+        std::io::Write::write_all(&mut sortie, xml.as_bytes()).map_err(|e| ecriture(&e))?;
+    }
+    Ok(sortie.finish().map_err(|e| ecriture(&e))?.into_inner())
 }
 
 /// Éléments d'un fichier Excel que l'application ne reprend pas, hors listes
