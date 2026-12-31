@@ -69,7 +69,8 @@ jobs:
           npx tauri build ${{ matrix.options }} --config src-tauri/fabrication.json
       - name: Renommer
         run: |
-          f=$(find target -path '*release/bundle*' -name '*.${{ matrix.extension }}' | head -n 1)
+          # Sans les outils que Tauri télécharge dans appimage/tools.
+          f=$(find target -path '*release/bundle*' -not -path '*/tools/*' -name '*.${{ matrix.extension }}' | head -n 1)
           test -n "$f"
           # Mise à jour : archive à part sur Mac, installateur lui-même ailleurs.
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
