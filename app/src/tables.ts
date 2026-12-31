@@ -23,9 +23,14 @@ export const COLUMN_TYPES = {
   case: "Case à cocher",
   choix: "Choix",
   choixMultiples: "Choix multiples",
-  reference: "Lien vers une table",
+  reference: "Lien vers une ligne d'une autre table",
+  references: "Liens vers plusieurs lignes",
+  fichiers: "Fichiers joints",
 } as const;
 export type ColumnType = keyof typeof COLUMN_TYPES;
+
+/** Colonne dont les cellules mènent à des lignes d'une table. */
+export const isLink = ({ type }: Pick<Column, "type">) => type === "reference" || type === "references";
 
 export interface Column {
   id: number;
@@ -40,6 +45,9 @@ export interface Column {
   /** Table liée, et colonne montrée. */
   target?: number;
   show?: number;
+  /** Fichiers joints : nom montré dans les cellules, et nom de la pièce rangée
+      par src-tauri/src/pieces.rs. */
+  files?: Record<string, string>;
   /** Formule telle qu'écrite, sans le signe égal. */
   formula?: string;
 }
@@ -170,7 +178,7 @@ function parseFormula(tables: Table[], table: Table, formula: string): Token[] {
         const own = column ?? find(table, name);
         if (field === undefined) token = { kind: "own", column: own };
         else {
-          const target = own.type === "reference" && !own.formula ? tableById(tables, own.target) : undefined;
+          const target = isLink(own) && !own.formula ? tableById(tables, own.target) : undefined;
           if (!target) throw new Error(`« ${own.name} » n'est pas un lien vers une autre table : [${own.name}].${field} ne veut rien dire.`);
           token = { kind: "field", column: own, table: target, field: find(target, field) };
         }
@@ -214,20 +222,27 @@ export function formulaProblem(tables: Table[], table: Table, column: Column): s
   }
 }
 
-/** Ligne liée par une cellule de lien. */
-export function linkedRow(book: Workbook, table: Table, column: Column, row: number): number | null {
+/** Lignes liées par une cellule de lien. */
+export function linkedRows(book: Workbook, table: Table, column: Column, row: number): number[] {
   const content = book.getCellContent(table.sheet, row, column.at);
-  if (!content.startsWith("=") || content.includes("#")) return null;
-  const m = /[A-Z](\d+)\)$/.exec(content);
-  return m ? Number(m[1]) : null;
+  if (!content.startsWith("=")) return [];
+  // Le nom de la table, entre apostrophes, peut contenir n'importe quoi.
+  const cells = content.replace(/'(?:[^']|'')*'!/g, "!").matchAll(/![A-Z]+(\d+)/g);
+  return [...new Set([...cells].map((m) => Number(m[1])))];
 }
 
-const shownColumn = (target: Table, column: Column) =>
-  columnById(target, column.show) ?? target.columns.find((c) => c.type === "texte" && !c.formula) ?? target.columns.find((c) => c.type !== "reference") ?? target.columns[0];
+export const linkedRow = (book: Workbook, table: Table, column: Column, row: number): number | null => linkedRows(book, table, column, row)[0] ?? null;
 
-function linkFormula(target: Table, column: Column, row: number): string {
-  const cell = `${sheetRef(target)}!${columnName(shownColumn(target, column).at)}${row}`;
-  return `=SI(${cell}="";"";${cell})`;
+const shownColumn = (target: Table, column: Column) =>
+  columnById(target, column.show) ?? target.columns.find((c) => c.type === "texte" && !c.formula) ?? target.columns.find((c) => !isLink(c)) ?? target.columns[0];
+
+/** Une formule ne prend pas plus de 255 valeurs. */
+const MAX_LINKS = 200;
+
+function linkFormula(target: Table, column: Column, rows: number[]): string {
+  const at = columnName(shownColumn(target, column).at);
+  const cells = rows.slice(0, MAX_LINKS).map((row) => `${sheetRef(target)}!${at}${row}`);
+  return column.type === "references" ? `=JOINDRE.TEXTE(", ";VRAI;${cells.join(";")})` : `=SI(${cells[0]}="";"";${cells[0]})`;
 }
 
 /** Écrit le résultat d'une formule de colonne dans ces lignes. */
@@ -249,8 +264,11 @@ function fillFormula(book: Workbook, tables: Table[], table: Table, column: Colu
       else if (t.kind === "own") text += `${columnName(t.column.at)}${row}`;
       else if (t.kind === "all") text += formulaName(t.table, t.column);
       else {
-        const linked = linkedRow(book, table, t.column, row);
-        text += linked ? `${sheetRef(t.table)}!${columnName(t.field.at)}${linked}` : '""';
+        const cells = linkedRows(book, table, t.column, row).map((linked) => `${sheetRef(t.table)}!${columnName(t.field.at)}${linked}`);
+        if (t.column.type === "reference") text += cells[0] ?? '""';
+        else if (alone) text += cells.length ? `JOINDRE.TEXTE(", ";VRAI;${cells.join(";")})` : '""';
+        // Sans lien, une cellule vide : sa somme et son nombre valent 0.
+        else text += cells.join(";") || `$A${row}`;
       }
     }
     book.setUserInput(table.sheet, row, column.at, alone && text !== '""' ? `=SI(${text}="";"";${text})` : `=${text}`);
@@ -277,12 +295,13 @@ export function isInvalid(book: Workbook, table: Table, column: Column, row: num
   if (!content) return false;
   if (column.formula) return /^#/.test(cellText(book, table, column, row));
   if (column.type === "nombre" || column.type === "date") return book.getCellType(table.sheet, row, column.at) === CELL_TEXT;
-  return column.type === "reference" && !content.startsWith("=");
+  if (column.type === "fichiers") return splitChoices(cellText(book, table, column, row)).some((name) => !column.files?.[name]);
+  return isLink(column) && !content.startsWith("=");
 }
 
 /** Contenu à modifier d'une cellule. */
 export function cellInput(book: Workbook, table: Table, column: Column, row: number): string {
-  if (column.type === "reference" || column.formula) return cellText(book, table, column, row);
+  if (isLink(column) || column.formula) return cellText(book, table, column, row);
   const content = book.getCellContent(table.sheet, row, column.at);
   return content.startsWith("'") ? content.slice(1) : content;
 }
@@ -321,7 +340,7 @@ function toInput(column: Column, text: string): string {
     const date = parseDate(value);
     if (date) return date;
   }
-  if (column.type === "choixMultiples") return `'${splitChoices(value).join(", ")}`;
+  if (column.type === "choixMultiples" || column.type === "fichiers") return `'${splitChoices(value).join(", ")}`;
   return `'${column.type === "texte" ? text : value}`;
 }
 
@@ -329,8 +348,8 @@ export interface Change {
   row: number;
   column: number;
   text: string;
-  /** Ligne liée, choisie dans une liste. */
-  link?: number;
+  /** Lignes liées, choisies dans une liste. */
+  links?: number[];
 }
 
 /** Écrit des cellules, en ajoutant les lignes qui manquent. */
@@ -341,19 +360,25 @@ export function setCells(book: Workbook, sheet: number, changes: Change[]) {
   if (last > table.rows) addRows(book, tables, table, last - table.rows);
   const labels = new Map<number, Map<string, number>>();
   const linked = new Set<number>();
+  const attached = new Set<Column>();
   let options = false;
-  for (const { row, column: id, text, link } of changes) {
+  for (const { row, column: id, text, links } of changes) {
     const column = columnById(table, id);
     if (!column || column.formula) continue;
     let input = toInput(column, text);
-    if (column.type === "reference") {
+    if (isLink(column)) {
       const target = tableById(tables, column.target);
       if (target && !labels.has(id)) {
         const show = shownColumn(target, column);
         labels.set(id, new Map(allRows(target).reverse().map((r) => [cellText(book, target, show, r).toLowerCase(), r])));
       }
-      const to = link ?? (text.trim() ? labels.get(id)?.get(text.trim().toLowerCase()) : undefined);
-      if (target && to) input = linkFormula(target, column, to);
+      const find = (name: string) => labels.get(id)?.get(name.trim().toLowerCase());
+      const whole = text.trim() ? find(text) : undefined;
+      const parts = column.type === "references" && !whole ? splitChoices(text).map(find) : [whole];
+      // Un nom inconnu garde tout le texte, montré comme à corriger.
+      const to = links ?? (parts.every((row) => row !== undefined) ? (parts as number[]) : []);
+      if (target && to.length) input = linkFormula(target, column, to);
+      else if (links) input = "";
       linked.add(row);
     }
     // Une nouvelle valeur rejoint les choix de la colonne.
@@ -365,12 +390,51 @@ export function setCells(book: Workbook, sheet: number, changes: Change[]) {
         options = true;
       }
     }
+    if (column.type === "fichiers") {
+      // Collé d'une autre colonne : le fichier y est déjà.
+      for (const name of splitChoices(text)) {
+        const file = column.files?.[name] ?? tables.flatMap((t) => t.columns).find((c) => c.files?.[name])?.files?.[name];
+        if (file) (column.files ??= {})[name] = file;
+      }
+      attached.add(column);
+    }
     if (input) book.setUserInput(sheet, row, column.at, input);
     else book.rangeClearContents(sheet, row, column.at, row, column.at);
   }
-  if (options) writeTable(book, table);
+  for (const column of attached) forgetFiles(book, table, column);
+  if (options || attached.size) writeTable(book, table);
   // Les formules qui suivent un lien citent la ligne liée.
   if (linked.size) for (const column of table.columns) if (column.formula?.includes("].")) fillFormula(book, tables, table, column, linked);
+}
+
+/** Oublie les fichiers qu'aucune cellule ne cite plus. */
+function forgetFiles(book: Workbook, table: Table, column: Column) {
+  const used = new Set(allRows(table).flatMap((row) => splitChoices(cellInput(book, table, column, row))));
+  column.files = Object.fromEntries(Object.entries(column.files ?? {}).filter(([name]) => used.has(name)));
+}
+
+export interface Attachment {
+  id: string;
+  nom: string;
+}
+
+/** Joint des fichiers à une ligne. */
+export function attachFiles(book: Workbook, sheet: number, id: number, row: number, files: Attachment[]) {
+  const table = readTable(book, sheet)!;
+  const column = columnById(table, id)!;
+  const names = row > table.rows + 1 ? [] : splitChoices(cellInput(book, table, column, row));
+  column.files ??= {};
+  for (const file of files) {
+    // La virgule sépare les noms dans la cellule.
+    const base = file.nom.replace(/[,\s]+/g, " ").trim() || "Fichier";
+    const [, stem, end] = /^(.*?)(\.[^.]*)?$/.exec(base)!;
+    let name = base;
+    for (let n = 2; column.files[name] && column.files[name] !== file.id; n++) name = `${stem} ${n}${end ?? ""}`;
+    column.files[name] = file.id;
+    if (!names.includes(name)) names.push(name);
+  }
+  writeTable(book, table);
+  setCells(book, sheet, [{ row, column: id, text: names.join(", ") }]);
 }
 
 function addRows(book: Workbook, tables: Table[], table: Table, count: number) {
@@ -388,9 +452,17 @@ export function deleteRows(book: Workbook, sheet: number, rows: number[]) {
   const gone = new Set(rows);
   for (const other of tables) {
     for (const column of other.columns) {
-      if (column.type !== "reference" || column.formula || column.target !== table.id) continue;
-      const lost = allRows(other).filter((r) => gone.has(linkedRow(book, other, column, r) ?? 0) && !(other === table && gone.has(r)));
-      for (const r of lost) book.rangeClearContents(other.sheet, r, column.at, r, column.at);
+      if (!isLink(column) || column.formula || column.target !== table.id) continue;
+      const lost: number[] = [];
+      for (const r of allRows(other)) {
+        if (other === table && gone.has(r)) continue;
+        const links = linkedRows(book, other, column, r);
+        const left = links.filter((l) => !gone.has(l));
+        if (left.length === links.length) continue;
+        lost.push(r);
+        if (left.length) book.setUserInput(other.sheet, r, column.at, linkFormula(table, column, left));
+        else book.rangeClearContents(other.sheet, r, column.at, r, column.at);
+      }
       if (lost.length) for (const c of other.columns) if (c.formula?.includes("].")) fillFormula(book, tables, other, c, lost);
     }
   }
@@ -402,6 +474,60 @@ export function deleteRows(book: Workbook, sheet: number, rows: number[]) {
     i += n;
   }
   book.setUserInput(sheet, 1, 1, String(table.rows + 1 - gone.size));
+  const left = readTable(book, sheet)!;
+  const attached = left.columns.filter((c) => c.type === "fichiers");
+  for (const column of attached) forgetFiles(book, left, column);
+  if (attached.length) writeTable(book, left);
+}
+
+// --- Import ---------------------------------------------------------------------------------------
+
+/** Forme sous laquelle deux valeurs d'une colonne se comparent. */
+const comparable = (column: Column, text: string) => (isLink(column) ? text.trim() : toInput(column, text)).toLowerCase();
+
+export interface Import {
+  changes: Change[];
+  added: number;
+  updated: number;
+  same: number;
+  /** Valeurs de repère portées par plusieurs lignes de la table. */
+  twice: number;
+}
+
+/** Compare des lignes à celles de la table. `columns` : colonne qui reçoit
+    chaque valeur, `null` pour l'ignorer. `key` : colonne qui reconnaît une ligne
+    déjà là ; sans elle, tout est ajouté. Une valeur vide n'efface rien. */
+export function planImport(book: Workbook, table: Table, values: string[][], columns: (number | null)[], key: number | null): Import {
+  const plan: Import = { changes: [], added: 0, updated: 0, same: 0, twice: 0 };
+  const targets = columns.map((id) => columnById(table, id) ?? null);
+  const at = key === null ? -1 : columns.indexOf(key);
+  const read = (column: Column, row: number) => comparable(column, column.type === "case" ? String(isChecked(book, table, column, row)) : cellInput(book, table, column, row));
+  const known = new Map<string, number>();
+  if (at >= 0) {
+    for (const row of allRows(table)) {
+      const value = read(targets[at]!, row);
+      if (value && known.has(value)) plan.twice++;
+      else if (value) known.set(value, row);
+    }
+  }
+  const last = table.rows + 1;
+  let next = last + 1;
+  for (const line of values) {
+    if (!line.some((text, i) => targets[i] && text.trim())) continue;
+    const name = at >= 0 ? comparable(targets[at]!, line[at]) : "";
+    const found = name ? known.get(name) : undefined;
+    const row = found ?? next++;
+    if (!found && name) known.set(name, row);
+    const changes = line.flatMap((text, i): Change[] => {
+      const column = targets[i];
+      if (!column || !text.trim() || (found && i === at)) return [];
+      return found && found <= last && read(column, found) === comparable(column, text) ? [] : [{ row, column: column.id, text }];
+    });
+    plan.changes.push(...changes);
+    if (!found) plan.added++;
+    else if (found <= last) changes.length ? plan.updated++ : plan.same++;
+  }
+  return plan;
 }
 
 // --- Colonnes ------------------------------------------------------------------------------------
@@ -412,7 +538,7 @@ function styleColumn(book: Workbook, table: Table, column: Column) {
   book.updateRangeStyle({ sheet: table.sheet, row: 1, column: column.at, width: 1, height: LAST_ROW }, "num_fmt", numberFormat(column));
 }
 
-export type ColumnSettings = Pick<Column, "name" | "type"> & Partial<Pick<Column, "format" | "options" | "target" | "show" | "formula">>;
+export type ColumnSettings = Pick<Column, "name" | "type"> & Partial<Pick<Column, "format" | "options" | "target" | "show" | "formula" | "width">>;
 
 /** Ajoute une colonne à la fin, ou avant une autre. */
 export function addColumn(book: Workbook, sheet: number, settings: ColumnSettings, before?: number): number {
@@ -421,7 +547,7 @@ export function addColumn(book: Workbook, sheet: number, settings: ColumnSetting
   // Reprend la place d'une colonne supprimée.
   let at = 2;
   while (used.has(at)) at++;
-  const column: Column = { ...settings, id: table.nextId++, at, width: 150, name: freeName(settings.name, table.columns.map((c) => c.name)) };
+  const column: Column = { ...settings, id: table.nextId++, at, width: settings.width ?? 150, name: freeName(settings.name, table.columns.map((c) => c.name)) };
   const index = table.columns.findIndex((c) => c.id === before);
   table.columns.splice(index < 0 ? table.columns.length : index, 0, column);
   writeTable(book, table);
@@ -445,10 +571,10 @@ export function updateColumn(book: Workbook, sheet: number, id: number, settings
   const beforeName = formulaName(table, column);
   const texts = allRows(table).map((row) => (column.type === "case" ? String(isChecked(book, table, column, row)) : cellInput(book, table, column, row)));
   const shown = allRows(table).map((row) => cellText(book, table, column, row));
-  const links = allRows(table).map((row) => (column.type === "reference" ? linkedRow(book, table, column, row) : null));
+  const links = allRows(table).map((row) => (isLink(column) ? linkedRows(book, table, column, row) : []));
   // Formules lues avec l'ancien nom, récrites avec le nouveau.
   const formulas = readFormulas(tables);
-  Object.assign(column, { format: undefined, options: undefined, target: undefined, show: undefined, formula: undefined }, settings);
+  Object.assign(column, { format: undefined, options: undefined, target: undefined, show: undefined, formula: undefined, files: before.type === settings.type ? before.files : undefined }, settings);
   column.name = freeName(settings.name, table.columns.filter((c) => c !== column).map((c) => c.name));
   if (column.name !== before.name) {
     for (const f of formulas) if (f.column !== column) f.column.formula = printFormula(f.tokens);
@@ -459,11 +585,13 @@ export function updateColumn(book: Workbook, sheet: number, id: number, settings
   if (numberFormat(column) !== numberFormat(before)) styleColumn(book, table, column);
   if (column.formula) return refill(book);
   const changed = before.formula || before.type !== column.type || before.target !== column.target;
-  if (changed) {
-    const plain = before.formula || before.type === "reference" || before.type === "date" ? shown : texts;
+  // D'un lien à plusieurs, ou l'inverse : les lignes liées restent.
+  const relinked = !before.formula && isLink(before) && isLink(column) && before.target === column.target;
+  if (relinked) {
+    if (before.type !== column.type || before.show !== column.show) setCells(book, sheet, links.flatMap((l, i) => (l.length ? [{ row: i + 2, column: id, text: "", links: l }] : [])));
+  } else if (changed) {
+    const plain = before.formula || isLink(before) || before.type === "date" ? shown : texts;
     setCells(book, sheet, plain.map((text, i) => ({ row: i + 2, column: id, text })));
-  } else if (before.show !== column.show) {
-    setCells(book, sheet, links.flatMap((link, i) => (link ? [{ row: i + 2, column: id, text: "", link }] : [])));
   }
   if (changed || column.name !== before.name) refill(book);
 }
@@ -502,15 +630,12 @@ export function deleteColumn(book: Workbook, sheet: number, id: number) {
 function relink(book: Workbook, target: number, shown: number) {
   for (const table of readTables(book)) {
     for (const column of table.columns) {
-      if (column.type !== "reference" || column.formula || column.target !== target) continue;
+      if (!isLink(column) || column.formula || column.target !== target) continue;
       if (column.show !== undefined && column.show !== shown) continue;
-      const links = allRows(table).map((row) => {
-        const m = /(\d+)\)$/.exec(book.getCellContent(table.sheet, row, column.at));
-        return m ? Number(m[1]) : null;
-      });
+      const links = allRows(table).map((row) => linkedRows(book, table, column, row));
       column.show = undefined;
       writeTable(book, table);
-      setCells(book, table.sheet, links.flatMap((link, i) => (link ? [{ row: i + 2, column: column.id, text: "", link }] : [])));
+      setCells(book, table.sheet, links.flatMap((l, i) => (l.length ? [{ row: i + 2, column: column.id, text: "", links: l }] : [])));
     }
   }
 }
@@ -566,7 +691,12 @@ export function createTable(book: Workbook, name: string, columns: ColumnSetting
   book.addConditionalFormatting(sheet, "A1", writeRule({ id, nextId: 2, columns: [], views: [newView(1, "Toutes les lignes")] }));
   book.setColumnsHidden(sheet, 1, 1, true);
   book.setFrozenRowsCount(sheet, 1);
-  const ids = columns.map((column) => addColumn(book, sheet, column));
+  // Assez large pour presque toutes les valeurs.
+  const ids = columns.map((column, c) => {
+    const lengths = rows.map((row) => row[c]?.length ?? 0).sort((a, b) => a - b);
+    const long = Math.max(column.name.length + 3, lengths[Math.floor(lengths.length * 0.95)] ?? 0);
+    return addColumn(book, sheet, { ...column, width: Math.max(150, Math.min(320, long * 8 + 30)) });
+  });
   if (rows.length) setCells(book, sheet, rows.flatMap((row, r) => row.map((text, c) => ({ row: r + 2, column: ids[c], text }))));
   book.setSelectedSheet(sheet);
   return sheet;
@@ -579,8 +709,19 @@ const DEFAULT_COLUMNS: ColumnSettings[] = [
 ];
 export const newTable = (book: Workbook) => createTable(book, "Table", DEFAULT_COLUMNS);
 
-/** Crée une table avec les valeurs d'un tableau. Les types sont devinés. */
+/** Crée une table avec les valeurs d'un tableau. */
 export function tableFromRange(book: Workbook, sheet: number, range: Range, header: boolean, name: string): number {
+  const { columns, values } = readRange(book, sheet, range, header);
+  return createTable(book, name, columns, values);
+}
+
+export interface Source {
+  columns: ColumnSettings[];
+  values: string[][];
+}
+
+/** Colonnes d'un tableau, aux types devinés, et ses valeurs. */
+export function readRange(book: Workbook, sheet: number, range: Range, header: boolean): Source {
   const first = range.r1 + (header ? 1 : 0);
   const rows = Array.from({ length: range.r2 - first + 1 }, (_, i) => first + i);
   const columns: ColumnSettings[] = [];
@@ -618,7 +759,7 @@ export function tableFromRange(book: Workbook, sheet: number, range: Range, head
     columns.push(column);
     cells.forEach((text, i) => values[i].push(text));
   }
-  return createTable(book, name, columns, values);
+  return { columns, values };
 }
 
 /** Date d'une cellule en jj/mm/aaaa, quel que soit son format. */
@@ -669,7 +810,7 @@ export function deleteTable(book: Workbook, sheet: number) {
   for (const other of readTables(book)) {
     if (other.id === table.id) continue;
     for (const column of other.columns) {
-      if (column.type === "reference" && column.target === table.id && !column.formula) updateColumn(book, other.sheet, column.id, { name: column.name, type: "texte" });
+      if (isLink(column) && column.target === table.id && !column.formula) updateColumn(book, other.sheet, column.id, { name: column.name, type: "texte" });
     }
   }
   for (const column of table.columns) book.deleteDefinedName(formulaName(table, column));
@@ -786,8 +927,8 @@ export function columnTotal(book: Workbook, table: Table, column: Column, rows: 
 export function linksTo(book: Workbook, table: Table, row: number) {
   return readTables(book).flatMap((other) =>
     other.columns
-      .filter((c) => c.type === "reference" && !c.formula && c.target === table.id)
-      .map((column) => ({ table: other, column, rows: allRows(other).filter((r) => linkedRow(book, other, column, r) === row) })),
+      .filter((c) => isLink(c) && !c.formula && c.target === table.id)
+      .map((column) => ({ table: other, column, rows: allRows(other).filter((r) => linkedRows(book, other, column, r).includes(row)) })),
   );
 }
 

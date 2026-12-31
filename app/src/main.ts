@@ -25,7 +25,7 @@ import { Editor } from "./feuilles/saisie";
 import * as files from "./fichiers";
 import { addChart, deleteChart, type ChartSettings } from "./graphiques";
 import { group, step } from "./groupe";
-import { choices, forgetDeleted, parseSource, removeLists, setList, sourceName, sourceOf, type Source } from "./listes";
+import { choices, copyLists, forgetDeleted, parseSource, pasteLists, removeLists, setList, sourceName, sourceOf, type Source } from "./listes";
 import {
   LAST_COLUMN,
   LAST_ROW,
@@ -37,6 +37,7 @@ import {
   rangeName,
   toArea,
   type Range,
+  readWorkbook,
 } from "./moteur";
 import { change as groupChange, tableFromRange } from "./tables";
 import { parseShown } from "./graphiques";
@@ -115,6 +116,30 @@ const tableView: TableView = new TableView($("table-view"), {
     refresh();
   },
   ask: (...args) => ask(...args),
+  files: {
+    join: async () => {
+      try {
+        return await files.join();
+      } catch (error) {
+        showError(error);
+        return [];
+      }
+    },
+    open: (file) => void files.openAttachment(docs.activeDoc().path, file).catch(showError),
+    save: (file) => void files.saveAttachment(docs.activeDoc().path, file).catch(showError),
+  },
+  openSource: async () => {
+    const path = await files.askOpen();
+    if (!path) return null;
+    try {
+      const csv = files.isCsv(path) ? await askCsvOptions(ask, path, "Continuer") : undefined;
+      if (csv === null) return null;
+      return { book: readWorkbook((await files.read(path, csv)).bytes), name: files.baseName(path) };
+    } catch (error) {
+      showError(error);
+      return null;
+    }
+  },
 });
 editor.elsewhere = tableView;
 
@@ -966,6 +991,7 @@ let clip: {
   sheet: number;
   doc: docs.Doc;
   version: number;
+  lists: ReturnType<typeof copyLists>;
   data: ReturnType<ReturnType<typeof book>["copyToClipboard"]>;
 } | null = null;
 
@@ -973,7 +999,7 @@ function copy(cut: boolean): string {
   const data = book().copyToClipboard();
   // Le moteur note une cellule vide seule « "" ».
   if (data.csv === '""') data.csv = "";
-  clip = { text: data.csv, cut, sheet: grid.sheet, doc: docs.activeDoc(), version: docs.activeDoc().version, data };
+  clip = { text: data.csv, cut, sheet: grid.sheet, doc: docs.activeDoc(), version: docs.activeDoc().version, data, lists: copyLists(book(), grid.sheet, grid.selection) };
   grid.copied = { sheet: grid.sheet, range: grid.selection };
   grid.draw();
   return data.csv;
@@ -989,7 +1015,13 @@ function paste(text: string) {
       // Couper-coller : une seule fois, dans le même classeur et sans
       // modification entre les deux.
       const move = own.cut && own.doc === docs.activeDoc() && own.version === own.doc.version;
-      book().pasteFromClipboard(own.sheet, own.data.range, own.data.data, move);
+      const lists = own.doc === docs.activeDoc() ? [] : own.lists;
+      const run = () => {
+        book().pasteFromClipboard(own.sheet, own.data.range, own.data.data, move);
+        pasteLists(book(), grid.sheet, selection.r1, selection.c1, lists);
+      };
+      if (lists.length) group(book(), run);
+      else run();
       if (own.cut) clip = null;
     } else {
       group(book(), () => {
@@ -1347,8 +1379,8 @@ for (const [id, path] of [["text-color", "font.color"], ["fill-color", "fill.col
 $("doc-new").addEventListener("click", newDoc);
 $("sheet-add").addEventListener("click", () =>
   popup($("sheet-add"), [
-    { label: "Feuille", detail: "Cellules libres, une formule par cellule", action: () => panel.add() },
-    { label: "Table", detail: "Colonnes typées, liens, fiches et vues", action: () => newTable() },
+    { label: "Feuille", detail: "Une page libre, pour écrire et calculer où vous voulez", action: () => panel.add() },
+    { label: "Table", detail: "Une liste à suivre : contacts, livres, dépenses, tâches", action: () => newTable() },
   ]),
 );
 $("panel-hide").addEventListener("click", () => showPanel(false));

@@ -93,7 +93,7 @@ Pour en créer une, sélectionnez les cellules puis **Données > Liste déroulan
 - ou indiquez les cellules qui les contiennent, par exemple `Listes!A2:A20`. Un choix ajouté dans ces cellules apparaît alors partout ;
 - **Refuser les autres valeurs** interdit d'écrire autre chose que les choix de la liste.
 
-La même fenêtre sert à modifier ou à retirer la liste. Copier une cellule ne copie pas encore sa liste.
+La même fenêtre sert à modifier ou à retirer la liste. Copier une cellule, ou tirer sur le petit carré de son coin, emporte sa liste.
 
 ## Graphiques
 
@@ -114,7 +114,14 @@ Un graphique montre 8 séries au plus. Dans un secteur ou un anneau, les plus pe
 
 ## Tables
 
-Une table est une liste dont chaque colonne a un type : clients, factures, livres, tâches. Une feuille est libre, une table est tenue : elle vérifie ce que vous écrivez, relie les listes entre elles et les montre sous plusieurs angles.
+Une feuille est une page quadrillée : on y écrit ce qu'on veut, où on veut. Elle convient à un budget, un devis ou un calcul.
+
+Une table est une liste à suivre : contacts, livres, dépenses, candidatures. Chaque ligne est une chose, un livre par exemple, et chaque colonne une information sur elle : son titre, son auteur, la date où vous l'avez lu. Comme elle sait ce que contient chaque colonne, la table :
+
+- propose un calendrier pour les dates, une case à cocher ou une liste de choix, et montre en rouge ce qui ne convient pas ;
+- ouvre chaque ligne en **fiche**, plus lisible quand il y a beaucoup de colonnes ;
+- garde plusieurs **vues** de la même liste, par exemple « À relancer » ou « Par auteur » ;
+- **relie** les listes entre elles : la fiche d'un auteur montre ses livres.
 
 Pour en créer une : **+** à côté de « Feuilles du classeur », puis **Table**. Si vos données sont déjà dans une feuille, placez-vous dedans et choisissez **Données > Créer une table avec ce tableau…** : les types sont devinés et la feuille ne change pas.
 
@@ -122,12 +129,22 @@ Pour en créer une : **+** à côté de « Feuilles du classeur », puis **Table
 
 - La dernière ligne, marquée **+**, en ajoute une nouvelle dès que vous y écrivez.
 - Le **+** à droite des titres ajoute une colonne. Un clic sur un titre ouvre son menu : modifier, trier, filtrer, regrouper, déplacer, masquer, supprimer.
-- Les types : texte, nombre, date, case à cocher, choix, choix multiples et lien vers une autre table. Une valeur qui ne correspond pas au type reste, en rouge.
+- Les types : texte, nombre, date, case à cocher, choix, choix multiples, lien vers une autre table et fichiers joints. Une valeur qui ne correspond pas au type reste, en rouge.
 - Espace coche une case. Copier et coller marchent avec les feuilles et les autres logiciels.
 
 ### Liens entre tables
 
-Dans une table « Factures », une colonne de type **Lien vers une table** réglée sur « Clients » propose la liste des clients. La fiche d'un client montre alors toutes ses factures, et un nom corrigé dans « Clients » l'est partout.
+Dans une table « Factures », une colonne de type **Lien vers une ligne d'une autre table** réglée sur « Clients » propose la liste des clients. La fiche d'un client montre alors toutes ses factures, et un nom corrigé dans « Clients » l'est partout.
+
+Le type **Liens vers plusieurs lignes** en accepte autant que voulu : les participants d'une réunion, les livres d'une commande. Un clic dans la liste ajoute ou retire un lien.
+
+### Fichiers joints
+
+Une colonne de type **Fichiers joints** garde des documents avec la ligne : un contrat, une photo. Un double-clic, ou Entrée, en ajoute, les ouvre ou les retire. Ils sont copiés dans le classeur, qui grossit d'autant : 50 Mo au plus par fichier. L'export Excel ou CSV n'en garde que les noms.
+
+### Mettre à jour depuis un fichier
+
+**Données > Importer un fichier dans cette table…** lit un fichier Excel, CSV ou .calc. Choisissez la colonne qui reconnaît une ligne, comme un nom ou un numéro : les lignes déjà là sont mises à jour, les autres ajoutées. Le compte est affiché avant d'importer, et une case vide du fichier n'efface rien.
 
 ### Formules de colonne
 
@@ -137,6 +154,7 @@ Cochez **Calculer cette colonne avec une formule** : elle vaut pour toutes les l
 | --- | --- |
 | `[Prix]*[Quantité]` | Un calcul sur la ligne |
 | `[Client].[Ville]` | Une valeur de la ligne liée |
+| `SOMME([Factures].[Montant])` | Le total de plusieurs lignes liées |
 | `SOMME.SI(Factures.Client;[Nom];Factures.Montant)` | Le total des factures de chaque client |
 
 Dans une feuille, une colonne s'écrit avec le nom de sa table : `=SOMME(Factures.Montant)`. Les espaces deviennent des tirets bas.

@@ -1,7 +1,7 @@
 // Contenu et saisie d'une valeur de table, dans la grille ou dans une fiche.
 
 import type { Workbook } from "../moteur";
-import { cellInput, cellText, isChecked, isInvalid, linkChoices, parseDate, splitChoices, type Column, type Table } from "../tables";
+import { cellInput, cellText, isChecked, isInvalid, isLink, linkChoices, linkedRows, parseDate, splitChoices, type Column, type Table } from "../tables";
 import { compareText } from "../tri";
 
 const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -35,13 +35,14 @@ export function renderValue(el: HTMLElement, book: Workbook, table: Table, colum
     el.replaceChildren(box);
   } else if (column.type === "choix" && text) el.replaceChildren(chip(column, text));
   else if (column.type === "choixMultiples" && text) el.replaceChildren(...splitChoices(text).map((v) => chip(column, v)));
-  else if (column.type === "reference" && text) el.replaceChildren(element("span", "tv-link", text));
-  else el.textContent = text;
+  else if (column.type === "fichiers" && text) el.replaceChildren(...splitChoices(text).map((name) => element("span", column.files?.[name] ? "tv-chip tv-file" : "tv-chip tv-file invalid", name)));
+  else if (isLink(column) && text && !el.classList.contains("invalid")) el.replaceChildren(element("span", "tv-link", text));
+  else el.replaceChildren(element("span", "tv-text", text));
 }
 
 export interface EditResult {
   text: string;
-  link?: number;
+  links?: number[];
 }
 
 interface Option {
@@ -72,11 +73,14 @@ export class CellField {
   readonly root: HTMLElement;
   readonly input: HTMLTextAreaElement;
   private readonly list = element("div", "menu tv-list");
-  private readonly options: Option[] = [];
+  private options: Option[] = [];
   private shown: Option[] = [];
   private at = -1;
   private month = new Date();
   private link: number | undefined;
+  /** Lignes liées d'une colonne à plusieurs liens. Le champ sert alors à chercher. */
+  private links: Set<number> | null = null;
+  private relinked = false;
   private readonly original: string;
 
   constructor(
@@ -99,7 +103,15 @@ export class CellField {
     if (!sink) this.input.value = text ?? this.original;
     this.input.ariaLabel = column.name;
     this.root.append(this.list);
-    if (column.type === "reference") this.options = linkChoices(book, column).map(({ row: link, label }) => ({ label, link })).sort((a, b) => compareText(a.label, b.label));
+    if (column.type === "references") {
+      this.links = new Set(row ? linkedRows(book, table, column, row) : []);
+      // Un texte à corriger reste dans le champ.
+      if (this.links.size && !sink) this.input.value = text ?? "";
+      this.input.placeholder = this.original || "Rechercher";
+    }
+    if (isLink(column)) this.options = linkChoices(book, column).map(({ row: link, label }) => ({ label, link })).sort((a, b) => compareText(a.label, b.label));
+    // Les lignes déjà liées d'abord.
+    if (this.links?.size) this.options = [...this.options.filter((o) => this.links!.has(o.link!)), ...this.options.filter((o) => !this.links!.has(o.link!))];
     if (column.type === "choix" || column.type === "choixMultiples") this.options = (column.options ?? []).map((label) => ({ label }));
     const day = parseDate(this.input.value);
     if (day) this.month = new Date(Number(day.slice(6)), Number(day.slice(3, 5)) - 1, 1);
@@ -114,7 +126,7 @@ export class CellField {
   }
 
   private get multiple() {
-    return this.column.type === "choixMultiples";
+    return this.column.type === "choixMultiples" || !!this.links;
   }
 
   focus() {
@@ -131,19 +143,22 @@ export class CellField {
   /** Valeur saisie, `null` si rien n'a changé. */
   result(): EditResult | null {
     const text = this.input.value;
-    if (this.link) return { text, link: this.link };
+    // Une recherche laissée en plan ne remplace pas des liens.
+    if (this.relinked) return { text: "", links: [...this.links!] };
+    if (this.links?.size) return null;
+    if (this.link) return { text, links: [this.link] };
     return text === this.original ? null : { text };
   }
 
   private show(typing: boolean) {
     const { type } = this.column;
     if (type === "date") return this.showCalendar();
-    if (!["choix", "choixMultiples", "reference"].includes(type)) {
+    if (!["choix", "choixMultiples", "reference", "references"].includes(type)) {
       this.list.hidden = true;
       return;
     }
-    const chosen = this.multiple ? splitChoices(this.input.value) : [];
-    const last = this.multiple ? (this.input.value.split(",").at(-1) ?? "").trim() : this.input.value.trim();
+    const chosen = this.multiple && !this.links ? splitChoices(this.input.value) : [];
+    const last = this.multiple && !this.links ? (this.input.value.split(",").at(-1) ?? "").trim() : this.input.value.trim();
     // Une valeur entière est affichée avec tous les autres choix.
     const whole = !typing || this.options.some((o) => o.label === last);
     this.shown = whole ? this.options : this.options.filter((o) => plain(o.label).includes(plain(last)));
@@ -152,15 +167,15 @@ export class CellField {
       row.type = "button";
       row.tabIndex = -1;
       row.classList.toggle("on", i === this.at);
-      const on = this.multiple ? chosen.includes(option.label) : option.label === this.original;
-      row.append(element("span", "check", on ? "✓" : ""), type === "reference" ? element("span", "label", option.label) : chip(this.column, option.label));
+      const on = this.links ? this.links.has(option.link!) : this.multiple ? chosen.includes(option.label) : option.label === this.original;
+      row.append(element("span", "check", on ? "✓" : ""), isLink(this.column) ? element("span", "label", option.label) : chip(this.column, option.label));
       row.addEventListener("click", () => this.choose(option));
       return row;
     });
-    if (!whole && last && type !== "reference") {
+    if (!whole && last && !isLink(this.column)) {
       const add = element("div", "tv-hint", `Entrée ajoute « ${last} » aux choix`);
       rows.push(add as unknown as HTMLButtonElement);
-    } else if (!rows.length) rows.push(element("div", "tv-hint", type === "reference" ? "Aucune ligne à lier" : "Écrivez un premier choix") as unknown as HTMLButtonElement);
+    } else if (!rows.length) rows.push(element("div", "tv-hint", isLink(this.column) ? "Aucune ligne à lier" : "Écrivez un premier choix") as unknown as HTMLButtonElement);
     this.list.hidden = false;
     this.list.replaceChildren(...rows);
     this.list.querySelector(".on")?.scrollIntoView({ block: "nearest" });
@@ -170,7 +185,14 @@ export class CellField {
     if (!this.multiple) {
       this.input.value = option.label;
       this.link = option.link;
-      this.events.done(option.link ? { text: option.label, link: option.link } : this.result());
+      this.events.done(this.result());
+      return;
+    }
+    if (this.links) {
+      if (!this.links.delete(option.link!)) this.links.add(option.link!);
+      this.relinked = true;
+      this.input.value = "";
+      this.show(false);
       return;
     }
     // Retire le début de mot tapé, puis ajoute ou retire le choix.
@@ -232,12 +254,14 @@ export class CellField {
       this.events.done(null);
     } else if (e.key === "Enter" || e.key === "Tab") {
       e.preventDefault();
-      const option = this.shown[this.at];
+      let option: Option | undefined = this.shown[this.at];
+      // Le début d'un nom suffit s'il ne laisse qu'une ligne.
+      if (this.links && !option && this.input.value.trim() && this.shown.length === 1) option = this.shown[0];
       if (option && e.key === "Enter" && this.multiple) {
         this.at = -1;
         return this.choose(option);
       }
-      if (option) {
+      if (option && !this.links) {
         this.input.value = option.label;
         this.link = option.link;
       } else if (this.column.type === "reference" && this.input.value.trim()) {

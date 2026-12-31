@@ -1,5 +1,9 @@
 ## 31 décembre 2026
 
+- **Fichiers joints** : une colonne de table peut garder des documents avec chaque ligne.
+- **Importer dans une table** : un fichier Excel, CSV ou .calc met à jour les lignes déjà là et ajoute les autres.
+- **Liens vers plusieurs lignes** entre deux tables, avec le total ou la liste de leurs valeurs dans une formule.
+- **Listes déroulantes** : la poignée de recopie les étend, et elles suivent une copie vers un autre classeur.
 - **Tables** : à côté des feuilles, **Insertion > Table** crée une liste aux colonnes typées (texte, nombre, date, case, choix, lien vers une autre table), avec des formules de colonne, des fiches et des vues triées, filtrées ou regroupées. **Données > Créer une table avec ce tableau…** part d'un tableau existant.
 - **Graphiques** : **Insertion > Graphique…** en dessine un à partir d'un tableau, en colonnes, barres, courbes, aires, secteurs, anneau ou nuage de points. Il suit les données, se déplace à la souris, et les graphiques simples des fichiers Excel sont repris et gardés à l'export.
 - **Export PDF** : **Fichier > Exporter en PDF…** (⌘P) met la feuille, la sélection ou tout le classeur en pages, avec les lignes figées répétées en haut.

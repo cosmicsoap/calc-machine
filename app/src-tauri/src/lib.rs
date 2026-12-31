@@ -7,6 +7,7 @@
 mod brouillons;
 mod csv;
 mod pdf;
+mod pieces;
 mod sauvegardes;
 
 use std::path::Path;
@@ -32,7 +33,12 @@ fn est_excel(chemin: &Path) -> bool {
 /// Ouvre un .calc, un fichier Excel ou CSV. Réponse : longueur de l'en-tête JSON
 /// (4 octets, petit-boutiste), en-tête, puis classeur.
 #[tauri::command(async)]
-fn ouvrir(chemin: String, fuseau: String, csv: Option<csv::Choix>) -> Result<Response, String> {
+fn ouvrir(
+    app: tauri::AppHandle,
+    chemin: String,
+    fuseau: String,
+    csv: Option<csv::Choix>,
+) -> Result<Response, String> {
     let fichier = Path::new(&chemin);
     let (entete, octets) = if est_excel(fichier) {
         let contenu = std::fs::read(fichier).map_err(|e| e.to_string())?;
@@ -56,6 +62,8 @@ fn ouvrir(chemin: String, fuseau: String, csv: Option<csv::Choix>) -> Result<Res
         )
     } else {
         let octets = cm_fichier::lire(fichier).map_err(|e| e.to_string())?;
+        cm_fichier::pieces::extraire(fichier, &pieces::magasin(&app)?)
+            .map_err(|e| e.to_string())?;
         (
             Ouverture {
                 importe: false,
@@ -101,8 +109,11 @@ fn enregistrer(app: tauri::AppHandle, requete: Request<'_>) -> Result<Option<Str
         std::fs::write(chemin, excel).map_err(|e| e.to_string())?;
         return Ok(None);
     }
+    let magasin = pieces::magasin(&app)?;
+    let ecrire =
+        || cm_fichier::enregistrer_avec(chemin, octets, Some(&magasin)).map_err(|e| e.to_string());
     let Some(dossier) = en_tete(&requete, "sauvegardes") else {
-        cm_fichier::enregistrer(chemin, octets).map_err(|e| e.to_string())?;
+        ecrire()?;
         return Ok(None);
     };
     let racine = sauvegardes::racine(&app, &dossier);
@@ -111,7 +122,7 @@ fn enregistrer(app: tauri::AppHandle, requete: Request<'_>) -> Result<Option<Str
         quand(racine, chemin).map_err(|e| e.to_string())
     };
     let avant = copier(cm_fichier::sauvegardes::avant);
-    cm_fichier::enregistrer(chemin, octets).map_err(|e| e.to_string())?;
+    ecrire()?;
     let apres = copier(cm_fichier::sauvegardes::apres);
     Ok(avant.and(apres).err())
 }
@@ -162,6 +173,12 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .setup(|app| {
+            if let Ok(magasin) = pieces::magasin(app.handle()) {
+                cm_fichier::pieces::nettoyer(&magasin);
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             ouvrir,
             enregistrer,
@@ -174,6 +191,9 @@ pub fn run() {
             csv::exporter_csv,
             pdf::exporter_pdf,
             pdf::ouvrir_pdf,
+            pieces::joindre,
+            pieces::ouvrir_piece,
+            pieces::copier_piece,
             sauvegardes::dossier_sauvegardes,
             sauvegardes::lister_sauvegardes,
             sauvegardes::montrer_sauvegardes,

@@ -20,6 +20,8 @@ ironcalc = "=0.10.0"
 ironcalc_base = "=0.10.0"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 roxmltree = "0.21"
+# Noms des fichiers joints.
+sha2 = "0.11"
 rusqlite = { version = "0.37", features = ["bundled", "blob"] }
 # Export PDF : écriture, polices de l'ordinateur, lecture d'une police.
 krilla = { version = "0.8", default-features = false, features = ["simple-text"] }

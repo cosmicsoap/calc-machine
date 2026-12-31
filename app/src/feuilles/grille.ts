@@ -13,7 +13,8 @@ import {
   type Range,
   type Workbook,
 } from "../moteur";
-import { listAt, readLists, type List } from "../listes";
+import { group } from "../groupe";
+import { fillLists, listAt, readLists, type List } from "../listes";
 import { readFilter, type SheetFilter } from "../tri";
 import { Axis } from "./axe";
 import { placeChart } from "../graphiques";
@@ -784,12 +785,18 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
           width: source.c2 - source.c1 + 1,
           height: source.r2 - source.r1 + 1,
         };
-        this.change(() => {
+        const fill = () => {
           if (target.r2 > source.r2) this.book.autoFillRows(area, target.r2);
           else if (target.r1 < source.r1) this.book.autoFillRows(area, target.r1);
           else if (target.c2 > source.c2) this.book.autoFillColumns(area, target.c2);
           else this.book.autoFillColumns(area, target.c1);
-        });
+        };
+        this.change(() =>
+          group(this.book, () => {
+            fill();
+            fillLists(this.book, this.sheet, source, target);
+          }),
+        );
         this.select(source.r1, source.c1, target, false);
       },
     );

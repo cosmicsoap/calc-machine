@@ -5,7 +5,7 @@ Tableur de bureau hors ligne, avec l'interface de Typing Machine.
 Télécharger : [dernière version](https://github.com/cosmicsoap/calc-machine/releases/latest)
 pour Mac, Windows et Linux.
 
-- `crates/cm-fichier` : format `.calc` (SQLite), écriture sûre puis relecture
+- `crates/cm-fichier` : format `.calc` (SQLite), écriture sûre puis relecture, fichiers joints, sauvegardes
 - `crates/cm-io-csv` : lecture (séparateur, encodage et nombres devinés) et écriture CSV
 - `crates/cm-pdf` : écriture en PDF des pages dessinées par l'interface
 - `crates/cm-io-xlsx` : ouverture et export Excel, liste de ce qui n'est pas repris
@@ -27,6 +27,10 @@ s'échangent le classeur sous forme binaire.
 
     cargo test
     cd app && npx vite build && npm test
+
+Classeur d'essai, à compléter à chaque nouveauté :
+
+    cd app && node scripts/classeur-essai.mjs "/chemin/Essai Calc machine.calc"
 
 ## Fabriquer les applications
 

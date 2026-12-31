@@ -76,6 +76,23 @@ export const askOpen = () =>
 const withExtension = (path: string | null, extension: string) =>
   path && !path.toLowerCase().endsWith(`.${extension}`) ? `${path}.${extension}` : path;
 
+export interface Attachment {
+  id: string;
+  nom: string;
+}
+
+/** Fichiers à joindre à une table, copiés par l'application. */
+export async function join(): Promise<Attachment[]> {
+  const paths = await open({ multiple: true, title: "Joindre des fichiers" });
+  return paths?.length ? invoke<Attachment[]>("joindre", { chemins: paths }) : [];
+}
+/** `book` : chemin du classeur, au cas où l'application n'a plus sa copie. */
+export const openAttachment = (book: string, { id, nom }: Attachment) => invoke<void>("ouvrir_piece", { classeur: book, id, nom });
+export async function saveAttachment(book: string, { id, nom }: Attachment) {
+  const path = await save({ defaultPath: nom });
+  if (path) await invoke<void>("copier_piece", { classeur: book, id, chemin: path });
+}
+
 export const askSave = async (name: string) =>
   withExtension(await save({ defaultPath: `${name}.calc`, filters: [CALC] }), "calc");
 

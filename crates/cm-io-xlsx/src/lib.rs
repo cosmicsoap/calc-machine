@@ -81,24 +81,35 @@ fn mettre_la_police(modele: &mut Model) {
 
 /// Convertit un classeur du moteur en fichier Excel.
 pub fn exporter(octets: &[u8]) -> Result<Vec<u8>, Erreur> {
-    convertir(octets, false)
+    Ok(convertir(octets, false)?.octets)
+}
+
+/// Copie Excel d'un classeur, et réglages de ses tables.
+pub struct Copie {
+    pub octets: Vec<u8>,
+    /// Un texte JSON par table, écrit par l'interface.
+    pub tables: Vec<String>,
 }
 
 /// Copie Excel rangée dans un classeur `.calc` : elle garde en plus les réglages
 /// des tables (règles « cm.table »), qui ne serviraient à rien dans Excel.
-pub fn exporter_copie(octets: &[u8]) -> Result<Vec<u8>, Erreur> {
+pub fn exporter_copie(octets: &[u8]) -> Result<Copie, Erreur> {
     convertir(octets, true)
 }
 
-fn convertir(octets: &[u8], tables: bool) -> Result<Vec<u8>, Erreur> {
+fn convertir(octets: &[u8], garder: bool) -> Result<Copie, Erreur> {
     let mut modele = Model::from_bytes(octets, "fr").map_err(Erreur::Ecriture)?;
     let graphiques = graphiques::extraire(&mut modele);
     let validations = listes::extraire(&mut modele)?;
-    if !tables {
-        for f in &mut modele.workbook.worksheets {
-            f.conditional_formatting
-                .retain(|r| listes::arguments(&r.cf_rule, "cm.table").is_none());
-        }
+    let mut tables = Vec::new();
+    for f in &mut modele.workbook.worksheets {
+        f.conditional_formatting.retain(|r| {
+            let Some((_, textes)) = listes::arguments(&r.cf_rule, "cm.table") else {
+                return true;
+            };
+            tables.push(textes.concat());
+            garder
+        });
     }
     for p in &mut modele.workbook.styles.fonts {
         if p.name == POLICE_MOTEUR {
@@ -110,7 +121,8 @@ fn convertir(octets: &[u8], tables: bool) -> Result<Vec<u8>, Erreur> {
         .map(Cursor::into_inner)
         .map_err(|e| Erreur::Ecriture(e.to_string()))?;
     let excel = listes::ecrire(excel, &validations)?;
-    graphiques::ecrire(excel, &modele, &graphiques)
+    let octets = graphiques::ecrire(excel, &modele, &graphiques)?;
+    Ok(Copie { octets, tables })
 }
 
 /// Éléments d'un fichier Excel que l'application ne reprend pas, hors listes

@@ -134,7 +134,7 @@ fn garde_les_tables_dans_la_copie() {
     )
     .unwrap();
     let relire = |excel: Vec<u8>| cm_io_xlsx::importer(&excel, "relu", "UTC").unwrap().octets;
-    let copie = relire(cm_io_xlsx::exporter_copie(&m.to_bytes()).unwrap());
+    let copie = relire(cm_io_xlsx::exporter_copie(&m.to_bytes()).unwrap().octets);
     assert!(regles(&copie, 0)[0].1.contains(&texte));
     assert_eq!(regles(&copie, 0), regles(&m.to_bytes(), 0));
     let export = relire(cm_io_xlsx::exporter(&m.to_bytes()).unwrap());

@@ -484,6 +484,26 @@ await test("liste déroulante : créer, choisir, refuser", async (page, { go, k,
   assert.match(await page.textContent("#message-body"), /« autre » n'est pas dans la liste/);
   await page.click("#message button.primary");
   assert.equal(await content("B5"), "");
+  // La poignée de recopie étend la liste, et le copier-coller l'emporte ailleurs.
+  const labels = () => page.locator(".choice-menu .label").allTextContents();
+  await go("B4");
+  const handle = await page.evaluate(() => { const b = document.querySelector("#grid").getBoundingClientRect(); return [b.x + 46 + 180, b.y + 24 + 100]; });
+  await page.mouse.move(...handle);
+  await page.mouse.down();
+  await page.mouse.move(handle[0] - 20, handle[1] + 90);
+  await page.mouse.up();
+  await clickArrow(page, 2, 8);
+  assert.equal((await labels()).length, 3);
+  await k.press("Escape");
+  await go("B8");
+  await k.press("Control+c");
+  await k.press("Control+n");
+  await go("A1");
+  await k.press("Control+v");
+  assert.equal(await content("A1"), "Postulé");
+  await clickArrow(page, 1, 1);
+  assert.deepEqual(await labels(), ["Écarté", "Postulé", "En attente"]);
+  await k.press("Escape");
   // Hors de la liste, tout est accepté.
   await go("B6");
   await k.type("autre");
@@ -865,7 +885,7 @@ const column = async (page, name, value, ...more) => {
 
 await test("table : création, saisie, clavier et annulation", async (page, { k, menu }) => {
   await page.click("#sheet-add");
-  await page.locator(".menu-item", { hasText: "Colonnes typées" }).click();
+  await page.locator(".menu-item", { hasText: "Une liste à suivre" }).click();
   await page.waitForSelector("#table-view .tv-row.new");
   assert.equal(await page.locator(".formula-row").isVisible(), false);
   await k.type("être");
@@ -909,6 +929,20 @@ await test("table : depuis un tableau, lien, formule et feuille", async (page, t
   await page.click(".tv-add");
   await column(page, "Lieu", "texte", ["column-calculated", true], ["column-formula", "[Client].[Ville]"]);
   assert.equal(await cell(page, 1, 6).textContent(), "Paris");
+  await page.click(".tv-add");
+  await column(page, "Contacts", "references", ["column-target", { label: "Clients" }]);
+  await cell(page, 1, 7).click();
+  await k.type("dur");
+  await k.press("Enter");
+  await k.type("pet");
+  await k.press("Enter");
+  await k.press("Enter");
+  assert.equal(await cell(page, 1, 7).textContent(), "Durand, Petit");
+  await k.press("ArrowUp");
+  await k.press("Enter");
+  await page.locator(".tv-list .menu-item", { hasText: "Durand" }).click();
+  await k.press("Tab");
+  assert.equal(await cell(page, 1, 7).textContent(), "Petit");
   // La fiche du client montre ses factures.
   await cell(page, 1, 1).click();
   await k.press("Shift+Enter");
@@ -955,6 +989,56 @@ await test("table : vues, filtre, tri, groupes et fiches", async (page, t) => {
   assert.equal(await page.textContent(".tv-card h2"), "Logo neuf");
   await page.locator(".tv-tab").first().click();
   assert.equal(await page.locator(".tv-row.group").count(), 2);
+});
+
+await test("table : importer un fichier met à jour les lignes", async (page, t) => {
+  await withTables(page, t);
+  const { menu, k, saved } = t;
+  await saved();
+  // Le même classeur, dont une valeur a changé depuis.
+  await page.evaluate(() => {
+    window.__files.set("/moi/ancien.calc", window.__files.get("/brouillons/1.calc"));
+    window.__dialog = "/moi/ancien.calc";
+  });
+  await cell(page, 2, 2).click();
+  await k.type("999");
+  await k.press("Enter");
+  await cell(page, 3, 1).click();
+  await k.press("Home");
+  await page.locator(".tv-row .tv-cell", { hasText: "Site" }).click({ button: "right" });
+  await page.locator(".menu-item", { hasText: "Supprimer la ligne" }).click();
+  await menu("Données", "Importer un fichier dans cette table…");
+  await page.selectOption("#import-sheet", { label: "Feuil2" });
+  assert.match(await page.textContent("#import-count"), /1 ligne ajoutée, 1 ligne mise à jour, 1 ligne déjà identique/);
+  if (process.env.IMAGES) await page.screenshot({ path: `${process.env.IMAGES}/import.png` });
+  await page.click("#message button.primary");
+  await page.waitForTimeout(60);
+  assert.equal(await cell(page, 2, 2).textContent(), "250,5");
+  assert.equal(await cell(page, 3, 1).textContent(), "Site");
+  await menu("Édition", "Annuler");
+  assert.equal(await cell(page, 2, 2).textContent(), "999");
+});
+
+await test("table : fichiers joints", async (page, t) => {
+  await withTables(page, t);
+  const { k, menu } = t;
+  await page.click(".tv-add");
+  await column(page, "Devis", "fichiers");
+  await page.evaluate(() => (window.__dialog = ["/moi/devis.pdf", "/moi/été.png"]));
+  await cell(page, 1, 4).dblclick();
+  await page.waitForSelector(".tv-file");
+  assert.deepEqual(await page.locator(".tv-file").allTextContents(), ["devis.pdf", "été.png"]);
+  await k.press("Enter");
+  await page.locator(".menu-item", { hasText: "devis.pdf" }).hover();
+  if (process.env.IMAGES) await page.screenshot({ path: `${process.env.IMAGES}/fichiers.png` });
+  await page.locator(".menu-item:visible", { hasText: "Ouvrir" }).last().click();
+  assert.equal(await page.evaluate(() => window.__piece.nom), "devis.pdf");
+  await k.press("Enter");
+  await page.locator(".menu-item", { hasText: "été.png" }).hover();
+  await page.locator(".menu-item:visible", { hasText: "Retirer" }).last().click();
+  assert.equal(await page.locator(".tv-file").count(), 1);
+  await menu("Édition", "Annuler");
+  assert.equal(await page.locator(".tv-file").count(), 2);
 });
 
 await test("table : choix, date et case", async (page, t) => {

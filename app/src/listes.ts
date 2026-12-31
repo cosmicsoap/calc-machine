@@ -156,6 +156,44 @@ export function setList(book: Workbook, sheet: number, range: Range, source: Sou
   book.addConditionalFormatting(sheet, write([{ ...range, r2 }]), rule(args));
 }
 
+const common = (a: Range, b: Range): Range[] => {
+  const r = { r1: Math.max(a.r1, b.r1), r2: Math.min(a.r2, b.r2), c1: Math.max(a.c1, b.c1), c2: Math.min(a.c2, b.c2) };
+  return r.r1 <= r.r2 && r.c1 <= r.c2 ? [r] : [];
+};
+
+/** Listes d'une plage copiée, avec leurs choix, pour un autre classeur : le
+    moteur ne les colle que dans le même. */
+export const copyLists = (book: Workbook, sheet: number, range: Range) =>
+  readLists(book, sheet).flatMap((list) => {
+    const parts = list.ranges.flatMap((r) => common(r, range)).map((r) => ({ r1: r.r1 - range.r1, r2: r.r2 - range.r1, c1: r.c1 - range.c1, c2: r.c2 - range.c1 }));
+    return parts.length ? [{ parts, strict: list.strict, values: choices(book, list).map((c) => c.label) }] : [];
+  });
+
+export function pasteLists(book: Workbook, sheet: number, row: number, column: number, lists: ReturnType<typeof copyLists>) {
+  // La première règle l'emporte : posée en dernier.
+  for (const { parts, strict, values } of [...lists].reverse()) {
+    for (const p of parts) setList(book, sheet, { r1: row + p.r1, r2: row + p.r2, c1: column + p.c1, c2: column + p.c2 }, { values }, strict);
+  }
+}
+
+/** Étend les listes aux cellules remplies avec la poignée de recopie. */
+export function fillLists(book: Workbook, sheet: number, from: Range, to: Range) {
+  const down = to.r1 < from.r1 || to.r2 > from.r2;
+  const lines = down ? [from.c1, from.c2] : [from.r1, from.r2];
+  for (let i = lines[0]; i <= lines[1]; i++) {
+    const row = down ? (to.r2 > from.r2 ? from.r2 : from.r1) : i;
+    const column = down ? i : to.c2 > from.c2 ? from.c2 : from.c1;
+    const lists = readLists(book, sheet);
+    if (!lists.length) return;
+    const list = listAt(lists, row, column);
+    if (!list) continue;
+    for (const part of subtract(down ? { ...to, c1: i, c2: i } : { ...to, r1: i, r2: i }, from)) {
+      if (list.ranges.some((r) => !subtract(part, r).length)) continue;
+      setList(book, sheet, part, sourceOf(book, list) ?? { values: list.values }, list.strict);
+    }
+  }
+}
+
 /** À appeler avant de supprimer des lignes ou des colonnes : le moteur laisserait
     sur les cellules voisines une liste, ou les données d'un graphique, dont toutes les cellules
     disparaissent. */

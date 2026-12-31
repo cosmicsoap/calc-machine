@@ -6,6 +6,9 @@ import { SEP, popup, type MenuItem } from "../commun/menus";
 import { parseRows, type Workbook } from "../moteur";
 import {
   addColumn,
+  attachFiles,
+  splitChoices,
+  type Attachment,
   addView,
   cellText,
   change,
@@ -16,7 +19,8 @@ import {
   deleteRows,
   formulaProblem,
   isChecked,
-  linkedRow,
+  isLink,
+  linkedRows,
   linksTo,
   moveColumn,
   readTable,
@@ -32,6 +36,7 @@ import {
   type View,
 } from "../tables";
 import { askColumn, askFilters, askName, askSorts, filterText, type Ask } from "./fenetres";
+import { askImport } from "./import";
 import { CellField, element, newSink, renderValue, type EditResult } from "./saisie";
 
 const ROW = 34;
@@ -50,6 +55,14 @@ interface Host {
   /** Affiche une autre feuille. */
   show: (sheet: number) => void;
   ask: Ask;
+  files: {
+    /** Demande des fichiers à joindre. Vide si on renonce. */
+    join: () => Promise<Attachment[]>;
+    open: (file: Attachment) => void;
+    save: (file: Attachment) => void;
+  };
+  /** Demande un fichier et le lit. `null` si on renonce. */
+  openSource: () => Promise<{ book: Workbook; name: string } | null>;
 }
 
 interface Point {
@@ -320,6 +333,12 @@ export class TableView {
     if (column.formula) return void (typed || this.editColumn(column));
     const row = line.kind === "row" ? line.row : null;
     if (column.type === "case") return typed ? undefined : this.toggle();
+    if (column.type === "fichiers") {
+      if (typed) return;
+      this.reveal();
+      this.draw();
+      return this.fileMenu(column, row, this.rows.querySelector<HTMLElement>(".tv-cell.active") ?? this.scroller);
+    }
     this.close();
     this.anchor = this.cursor;
     this.reveal();
@@ -332,6 +351,37 @@ export class TableView {
     this.field = { edit, row, column };
     edit.focus();
     edit.input.addEventListener("blur", () => setTimeout(() => this.field?.edit === edit && document.activeElement !== edit.input && document.hasFocus() && this.commit()));
+  }
+
+  /** Fichiers joints d'une ligne : les ouvrir, les retirer, en ajouter. */
+  private fileMenu(column: Column, row: number | null, anchor: HTMLElement) {
+    const { sheet, rows } = this.table!;
+    const at = row ?? rows + 2;
+    const names = row ? splitChoices(cellText(this.book, this.table!, column, row)) : [];
+    const join = async () => {
+      const files = await this.host.files.join();
+      if (!files.length) return;
+      this.fresh.add(at);
+      this.change(() => attachFiles(this.book, sheet, column.id, at, files), at);
+      this.focus();
+    };
+    if (!names.length) return void join();
+    const items = names.map((name): MenuItem => {
+      const id = column.files?.[name];
+      const remove = () => {
+        this.fresh.add(at);
+        this.change(() => setCells(this.book, sheet, [{ row: at, column: column.id, text: names.filter((n) => n !== name).join(", ") }]), at);
+      };
+      return {
+        label: name,
+        submenu: [
+          { label: "Ouvrir", disabled: !id, action: () => this.host.files.open({ id: id!, nom: name }) },
+          { label: "Enregistrer une copie…", disabled: !id, action: () => this.host.files.save({ id: id!, nom: name }) },
+          { label: "Retirer", action: remove },
+        ],
+      };
+    });
+    popup(anchor, [...items, SEP, { label: "Joindre des fichiers…", action: () => void join() }]);
   }
 
   private toggle() {
@@ -584,6 +634,8 @@ export class TableView {
         { label: "Trier…", action: () => void this.sort() },
         { label: "Regrouper par", submenu: this.groupItems() },
         { label: "Colonnes affichées", submenu: this.hiddenItems() },
+        SEP,
+        { label: "Importer un fichier dans cette table…", action: () => void this.import() },
       ];
     }
     return null;
@@ -616,10 +668,10 @@ export class TableView {
     const changes = rows.flatMap((from, i) =>
       table.columns.flatMap((c): Change[] => {
         if (c.formula) return [];
-        const link = c.type === "reference" ? (linkedRow(this.book, table, c, from) ?? undefined) : undefined;
+        const links = isLink(c) ? linkedRows(this.book, table, c, from) : [];
         const text = c.type === "case" ? (isChecked(this.book, table, c, from) ? "oui" : "") : cellText(this.book, table, c, from);
         // Une case vide crée quand même la ligne.
-        return [{ row: table.rows + 2 + i, column: c.id, text, link }];
+        return [{ row: table.rows + 2 + i, column: c.id, text, links: links.length ? links : undefined }];
       }),
     );
     this.write(changes);
@@ -648,6 +700,13 @@ export class TableView {
     this.commit();
     const { sheet } = this.table!;
     const settings = await askColumn(this.host.ask, this.book, sheet, column);
+    if (settings && column.type === "fichiers" && settings.type !== "fichiers" && Object.keys(column.files ?? {}).length) {
+      const answer = await this.host.ask("Retirer les fichiers joints ?", "En changeant de type, la colonne ne garde que les noms des fichiers.", [
+        ["", "Annuler"],
+        ["yes", "Changer le type"],
+      ]);
+      if (!answer) return;
+    }
     if (settings) this.change(() => updateColumn(this.book, sheet, column.id, settings));
   }
 
@@ -688,6 +747,18 @@ export class TableView {
     this.commit();
     const filters = await askFilters(this.host.ask, this.table!, this.view, start);
     if (filters) this.changeView({ filters });
+  }
+
+  private async import() {
+    this.commit();
+    const source = await this.host.openSource();
+    if (!source) return;
+    const run = await askImport(this.host.ask, this.book, this.table!, source.book, source.name);
+    if (run) {
+      this.fresh.clear();
+      this.change(run);
+    }
+    source.book.free();
   }
 
   private async sort() {
@@ -841,6 +912,10 @@ export class TableView {
       cell.append(edge);
       return cell;
     });
+    const start = element("p", "tv-start", "Une table est une liste : chaque ligne est une chose (un contact, un livre, une dépense) et chaque colonne une information sur elle. Cliquez sur « Nouvelle ligne » pour commencer, sur un titre pour changer sa colonne, sur + pour en ajouter une.");
+    start.hidden = this.table!.rows > 0;
+    this.canvas.querySelector(".tv-start")?.remove();
+    this.canvas.append(start);
     const add = element("button", "tv-add", "+");
     add.type = "button";
     add.title = "Ajouter une colonne";
@@ -971,6 +1046,7 @@ export class TableView {
   private editInCard(column: Column, value: HTMLElement, text?: string) {
     if (column.formula || this.field?.column === column) return;
     const row = this.card!;
+    if (column.type === "fichiers") return this.fileMenu(column, row, value);
     if (column.type === "case") {
       this.fresh.add(row);
       const on = isChecked(this.book, this.table!, column, row);
@@ -1036,33 +1112,26 @@ export class TableView {
       }
       const label = element("div", "tv-label", column.name);
       block.append(label, value);
-      const linked = column.type === "reference" && !column.formula ? linkedRow(this.book, table, column, row) : null;
-      if (linked) {
-        const target = readTables(this.book).find((t) => t.id === column.target);
+      const linked = isLink(column) && !column.formula ? linkedRows(this.book, table, column, row) : [];
+      const target = linked.length ? readTables(this.book).find((t) => t.id === column.target) : undefined;
+      if (target && column.type === "reference") {
         const go = element("button", "tv-go", "Voir la fiche");
         go.type = "button";
-        go.addEventListener("click", () => target && this.goTo(target, linked));
+        go.addEventListener("click", () => this.goTo(target, linked[0]));
         label.append(go);
-      }
+      } else if (target) block.append(this.linkList(target, linked));
       return block;
     });
     const linked = linksTo(this.book, table, row).map(({ table: other, column, rows: found }) => {
       const block = element("div", "tv-line");
       block.append(element("div", "tv-label", `${other.name} (${column.name}) : ${found.length}`));
-      const list = element("div", "tv-linked");
-      for (const r of found.slice(0, 50)) {
-        const item = element("button", "", other.columns.filter((c) => c !== column).slice(0, 3).map((c) => (c.type === "case" ? "" : cellText(this.book, other, c, r))).filter(Boolean).join(" · ") || `Ligne ${r - 1}`);
-        item.type = "button";
-        item.addEventListener("click", () => this.goTo(other, r));
-        list.append(item);
-      }
-      if (found.length > 50) list.append(element("div", "tv-hint", `et ${found.length - 50} autres`));
+      const list = this.linkList(other, found, column);
       const add = element("button", "add", "+ Ajouter");
       add.type = "button";
       add.addEventListener("click", () => {
         this.commit();
         const created = other.rows + 2;
-        this.change(() => setCells(this.book, other.sheet, [{ row: created, column: column.id, text: rowTitle(this.book, table, row), link: row }]));
+        this.change(() => setCells(this.book, other.sheet, [{ row: created, column: column.id, text: "", links: [row] }]));
         this.goTo(other, created);
       });
       list.append(add);
@@ -1079,6 +1148,21 @@ export class TableView {
       e.stopPropagation();
       this.closeCard();
     };
+  }
+
+  /** Lignes d'une table, à ouvrir d'un clic. `skip` : colonne à ne pas montrer. */
+  private linkList(table: Table, rows: number[], skip?: Column) {
+    const list = element("div", "tv-linked");
+    const columns = table.columns.filter((c) => c !== skip && c.type !== "case").slice(0, 3);
+    for (const r of rows.slice(0, 50)) {
+      const item = element("button", "", columns.map((c) => cellText(this.book, table, c, r)).filter(Boolean).join(" · ") || `Ligne ${r - 1}`);
+      item.type = "button";
+      item.title = "Ouvrir la fiche";
+      item.addEventListener("click", () => this.goTo(table, r));
+      list.append(item);
+    }
+    if (rows.length > 50) list.append(element("div", "tv-hint", `et ${rows.length - 50} autres`));
+    return list;
   }
 
   /** Affiche une ligne d'une autre table, ou de celle-ci, dans sa fiche. */

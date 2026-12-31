@@ -75,6 +75,43 @@ test("types, liens et formules de colonne", (book) => {
   assert.deepEqual(texts(book, "Mes factures", "Ville"), ["Brest", "Brest", "Lyon", ""]);
 });
 
+test("liens vers plusieurs lignes", (book) => {
+  invoices(book);
+  T.change(book, () => {
+    const factures = table(book, "Mes factures").id;
+    T.createTable(
+      book,
+      "L'envoi",
+      [
+        { name: "Nom", type: "texte" },
+        { name: "Clients", type: "references", target: table(book, "Clients").id },
+        { name: "Factures", type: "references", target: factures, show: column(table(book, "Mes factures"), "Prix HT").id },
+        { name: "Villes", type: "texte", formula: "[Clients].Ville" },
+        { name: "Total", type: "nombre", formula: "SOMME([Factures].[Prix HT])" },
+      ],
+      [["a", "Durand, martin"], ["b", "Durand, Inconnu"], ["c", ""]],
+    );
+  });
+  const name = "L'envoi";
+  assert.deepEqual(texts(book, name, "Clients"), ["Durand, Martin", "Durand, Inconnu", ""]);
+  assert.deepEqual(texts(book, name, "Villes"), ["Lyon, Nantes", "", ""]);
+  let t = table(book, name);
+  assert.ok(T.isInvalid(book, t, column(t, "Clients"), 3));
+  T.change(book, () => T.setCells(book, t.sheet, [{ row: 2, column: column(t, "Factures").id, text: "", links: [2, 3] }]));
+  assert.deepEqual(texts(book, name, "Total"), ["150,50 €", "0", "0"]);
+  // Supprimer un client retire son lien et garde l'autre.
+  assert.deepEqual(T.linksTo(book, table(book, "Clients"), 3).map((l) => l.rows), [[3], [2]]);
+  T.change(book, () => T.deleteRows(book, table(book, "Clients").sheet, [2]));
+  assert.deepEqual([texts(book, name, "Clients")[0], texts(book, name, "Villes")[0]], ["Martin", "Nantes"]);
+  assert.deepEqual(T.linkedRows(book, table(book, name), column(table(book, name), "Clients"), 2), [2]);
+  // Un seul lien, puis plusieurs, sans perdre la ligne.
+  t = table(book, "Mes factures");
+  const id = column(t, "Client").id;
+  T.change(book, () => T.updateColumn(book, t.sheet, id, { ...column(t, "Client"), type: "references" }));
+  assert.deepEqual(texts(book, "Mes factures", "Client"), ["", "Martin", "", ""]);
+  assert.deepEqual(texts(book, "Mes factures", "Ville")[1], "Nantes");
+});
+
 test("une feuille cite une table, même quand elle grandit ou change de nom", (book) => {
   invoices(book);
   assert.equal(at(book, 1, "=SOMME(Mes_factures.Prix_HT)"), "160,5");
@@ -141,6 +178,38 @@ test("changer de type convertit, supprimer une colonne se voit", (book) => {
   T.change(book, () => T.addColumn(book, clients.sheet, { name: "Nom", type: "texte" }, column(clients, "Ville").id));
   assert.deepEqual(table(book, "Clients").columns.map((c) => c.name), ["Nom", "Ville"]);
   assert.deepEqual(texts(book, "Clients", "Nom"), ["", "", ""]);
+});
+
+test("importer en mettant à jour les lignes", (book) => {
+  invoices(book);
+  const t = table(book, "Mes factures");
+  const [prix, envoi, payee] = ["Prix HT", "Envoi", "Payée"].map((n) => column(t, n).id);
+  const values = [["100,00 €", "3/4/26", "oui"], ["10", "5/5/2026", ""], ["99", "", "x"], ["99", "1/1/2027", ""], ["", "", ""]];
+  const plan = T.planImport(book, t, values, [prix, envoi, payee], prix);
+  assert.deepEqual([plan.added, plan.updated, plan.same], [1, 1, 1]);
+  T.change(book, () => T.setCells(book, t.sheet, plan.changes));
+  assert.deepEqual(texts(book, "Mes factures", "Envoi"), ["03/04/2026", "31/12/2026", "05/05/2026", "", "01/01/2027"]);
+  assert.deepEqual(texts(book, "Mes factures", "TTC").at(-1), "118,80 €");
+  assert.equal(T.planImport(book, table(book, "Mes factures"), values, [prix, envoi, payee], null).added, 4);
+});
+
+test("fichiers joints", (book) => {
+  T.change(book, () => T.createTable(book, "Pièces", [{ name: "Nom", type: "texte" }, { name: "Contrat", type: "fichiers" }], [["a", ""], ["b", ""]]));
+  const id = column(table(book, "Pièces"), "Contrat").id;
+  const { sheet } = table(book, "Pièces");
+  const files = () => column(table(book, "Pièces"), "Contrat").files;
+  T.change(book, () => T.attachFiles(book, sheet, id, 2, [{ id: "x", nom: "devis, final.pdf" }, { id: "y", nom: "photo.png" }]));
+  T.change(book, () => T.attachFiles(book, sheet, id, 4, [{ id: "z", nom: "photo.png" }]));
+  assert.deepEqual(texts(book, "Pièces", "Contrat"), ["devis final.pdf, photo.png", "", "photo 2.png"]);
+  assert.deepEqual(files(), { "devis final.pdf": "x", "photo.png": "y", "photo 2.png": "z" });
+  // Renommer la colonne les garde, copier une cellule aussi ; un nom inconnu se voit.
+  T.change(book, () => T.updateColumn(book, sheet, id, { name: "Fichiers", type: "fichiers" }));
+  set(book, "Pièces", "Fichiers", 3, "photo.png, absent.pdf");
+  let t = table(book, "Pièces");
+  assert.deepEqual([2, 3].map((r) => T.isInvalid(book, t, column(t, "Fichiers"), r)), [false, true]);
+  T.change(book, () => T.deleteRows(book, sheet, [2]));
+  t = table(book, "Pièces");
+  assert.deepEqual(column(t, "Fichiers").files, { "photo.png": "y", "photo 2.png": "z" });
 });
 
 test("copier et supprimer une table", (book) => {

@@ -1,7 +1,7 @@
 // Fenêtres des tables : colonne, filtres, tris, nom d'une vue.
 
 import type { Workbook } from "../moteur";
-import { COLUMN_TYPES, cleanFormula, cleanName, columnById, formulaName, formulaProblem, readTables, type Column, type ColumnSettings, type ColumnType, type Condition, type Operator, type Table, type View } from "../tables";
+import { COLUMN_TYPES, cleanFormula, cleanName, columnById, formulaName, formulaProblem, isLink, readTables, type Column, type ColumnSettings, type ColumnType, type Condition, type Operator, type Table, type View } from "../tables";
 import { element } from "./saisie";
 
 export type Ask = (title: string, body: string | HTMLElement[], buttons: [string, string][]) => Promise<string>;
@@ -27,9 +27,9 @@ export async function askColumn(ask: Ask, book: Workbook, sheet: number, column:
     <label><span>Type</span><select id="column-type"></select></label>
     <label data-for="nombre"><span>Format</span><select id="column-format"></select></label>
     <label data-for="choix choixMultiples"><span>Choix, un par ligne</span><textarea id="column-options"></textarea></label>
-    <label data-for="reference"><span>Table liée</span><select id="column-target"></select></label>
-    <label data-for="reference"><span>Colonne montrée</span><select id="column-show"></select></label>
-    <label class="inline" data-not="reference choix choixMultiples"><input type="checkbox" id="column-calculated" /> Calculer cette colonne avec une formule</label>
+    <label data-for="reference references"><span>Table liée</span><select id="column-target"></select></label>
+    <label data-for="reference references"><span>Colonne montrée</span><select id="column-show"></select></label>
+    <label class="inline" data-not="reference references choix choixMultiples fichiers"><input type="checkbox" id="column-calculated" /> Calculer cette colonne avec une formule</label>
     <div id="column-formula-block">
       <label><span>Formule, pour chaque ligne</span><textarea id="column-formula" spellcheck="false" placeholder="[Prix]*[Quantité]"></textarea></label>
       <div class="tv-insert" aria-label="Insérer une colonne"></div>
@@ -62,7 +62,7 @@ export async function askColumn(ask: Ask, book: Workbook, sheet: number, column:
 
   const fillShow = () => {
     const t = tables.find((x) => String(x.id) === target.value)!;
-    show.replaceChildren(...t.columns.filter((c) => c.type !== "reference").map((c) => new Option(c.name, String(c.id))));
+    show.replaceChildren(...t.columns.filter((c) => !isLink(c) && !(type.value === "references" && (c.type === "date" || c.type === "case"))).map((c) => new Option(c.name, String(c.id))));
     const wanted = t.id === column?.target ? column.show : undefined;
     show.value = String(wanted ?? (t.columns.find((c) => c.type === "texte" && !c.formula) ?? t.columns[0])?.id ?? "");
   };
@@ -76,7 +76,7 @@ export async function askColumn(ask: Ask, book: Workbook, sheet: number, column:
       // La virgule sépare les choix multiples.
       settings.options = [...new Set(options.value.split("\n").map((v) => v.replace(/,/g, " ").replace(/\s+/g, " ").trim()).filter(Boolean))];
     }
-    if (kind === "reference") Object.assign(settings, { target: Number(target.value), show: Number(show.value) || undefined });
+    if (isLink(settings)) Object.assign(settings, { target: Number(target.value), show: Number(show.value) || undefined });
     if (calculated.checked && RESULTS.includes(kind)) settings.formula = cleanFormula(formula.value);
     return settings;
   };
@@ -90,7 +90,7 @@ export async function askColumn(ask: Ask, book: Workbook, sheet: number, column:
   };
   for (const c of table.columns) {
     if (c.id === column?.id) continue;
-    const linked = c.type === "reference" && !c.formula ? tables.find((t) => t.id === c.target) : undefined;
+    const linked = isLink(c) && !c.formula ? tables.find((t) => t.id === c.target) : undefined;
     for (const text of [`[${c.name}]`, ...(linked?.columns ?? []).slice(0, 6).map((f) => `[${c.name}].[${f.name}]`)]) {
       const button = element("button", "", text);
       button.type = "button";
@@ -118,6 +118,7 @@ export async function askColumn(ask: Ask, book: Workbook, sheet: number, column:
     check();
   };
   target.addEventListener("change", fillShow);
+  type.addEventListener("change", fillShow);
   form.addEventListener("input", update);
   form.addEventListener("change", update);
   update();

@@ -57,6 +57,11 @@
         case "exporter_pdf":
           window.__pdf = JSON.parse(new TextDecoder().decode(args));
           return;
+        case "joindre":
+          return args.chemins.map((c, i) => ({ id: `pj-${String(i + c.length).repeat(64).slice(0, 64)}`, nom: c.split("/").pop() }));
+        case "ouvrir_piece":
+          window.__piece = args;
+          return;
         case "dossier_sauvegardes":
           return args.dossier || "/moi/Documents/Calc machine/Sauvegardes";
         case "lister_sauvegardes":

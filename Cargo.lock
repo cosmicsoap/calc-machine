@@ -575,6 +575,7 @@ dependencies = [
  "cm-io-xlsx",
  "ironcalc_base",
  "rusqlite",
+ "sha2",
  "thiserror 2.0.27",
 ]
 

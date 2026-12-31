@@ -4,12 +4,14 @@
 //! infos(cle, valeur)      format, moteur (version d'IronCalc)
 //! contenus(nom, donnees)  « classeur »      forme binaire du moteur, relue telle quelle
 //!                         « classeur.xlsx » même classeur en Excel
+//! fichiers(id, donnees)   fichiers joints aux tables, s'il y en a (format 2)
 //! ```
 //!
 //! La forme binaire est propre à une version du moteur. La copie Excel rend le
 //! fichier lisible par une autre version d'IronCalc, par un autre moteur ou par
 //! un autre logiciel.
 
+pub mod pieces;
 pub mod sauvegardes;
 
 use std::path::{Path, PathBuf};
@@ -19,7 +21,9 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 
 /// Version du format. À augmenter quand un ancien Calc machine ne saurait plus
 /// lire le fichier.
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
+/// Format d'un classeur sans fichier joint, que les versions précédentes lisent.
+const SANS_PIECES: u32 = 1;
 /// Version d'IronCalc, fixée dans le Cargo.toml du workspace.
 pub const MOTEUR: &str = "ironcalc 0.10.0";
 /// Identifiant SQLite du format (« CalM »).
@@ -37,6 +41,14 @@ pub enum Erreur {
     TropRecent(u32),
     #[error("{0}")]
     Excel(#[from] cm_io_xlsx::Erreur),
+    #[error("Ce fichier joint est introuvable")]
+    PieceAbsente,
+    #[error("« {0} » n'est pas un fichier")]
+    PasUnFichier(String),
+    #[error("« {0} » dépasse {1} Mo : gardez-le à part, et notez son emplacement dans la table")]
+    TropGros(String, u64),
+    #[error("« {0} » n'est pas un document courant. Enregistrez-le d'abord, puis ouvrez-le vous-même si vous lui faites confiance")]
+    PasOuvrable(String),
     #[error("Classeur illisible : {0}")]
     Moteur(String),
 }
@@ -44,9 +56,19 @@ pub enum Erreur {
 /// Enregistre le classeur. Le fichier est écrit à côté, relu, puis mis à la
 /// place de l'ancien : une coupure ne laisse pas de fichier à moitié écrit.
 pub fn enregistrer(chemin: &Path, octets: &[u8]) -> Result<(), Erreur> {
+    enregistrer_avec(chemin, octets, None)
+}
+
+/// Enregistre le classeur et ses fichiers joints, pris dans le magasin ou dans
+/// la version précédente du fichier.
+pub fn enregistrer_avec(
+    chemin: &Path,
+    octets: &[u8],
+    magasin: Option<&Path>,
+) -> Result<(), Erreur> {
     let provisoire = voisin(chemin);
     let _ = std::fs::remove_file(&provisoire);
-    let resultat = ecrire(&provisoire, octets)
+    let resultat = ecrire(&provisoire, octets, |id| pieces::lire(magasin, chemin, id))
         .and_then(|()| lire(&provisoire).map(|_| ()))
         .and_then(|()| {
             // Ouvert en écriture : Windows refuse la synchronisation d'un
@@ -68,11 +90,25 @@ fn voisin(chemin: &Path) -> PathBuf {
     chemin.with_file_name(format!(".{nom}.en-cours"))
 }
 
-fn ecrire(chemin: &Path, octets: &[u8]) -> Result<(), Erreur> {
-    let excel = cm_io_xlsx::exporter_copie(octets)?;
+fn ecrire(
+    chemin: &Path,
+    octets: &[u8],
+    piece: impl Fn(&str) -> Result<Vec<u8>, Erreur>,
+) -> Result<(), Erreur> {
+    let copie = cm_io_xlsx::exporter_copie(octets)?;
+    let excel = copie.octets;
+    let pieces = pieces::citees(&copie.tables);
     let mut base = Connection::open(chemin)?;
     base.pragma_update(None, "application_id", APPLICATION)?;
-    base.pragma_update(None, "user_version", FORMAT)?;
+    base.pragma_update(
+        None,
+        "user_version",
+        if pieces.is_empty() {
+            SANS_PIECES
+        } else {
+            FORMAT
+        },
+    )?;
     let t = base.transaction()?;
     t.execute_batch(
         "CREATE TABLE infos (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
@@ -84,6 +120,19 @@ fn ecrire(chemin: &Path, octets: &[u8]) -> Result<(), Erreur> {
             "INSERT INTO contenus VALUES (?1, ?2)",
             params![nom, donnees],
         )?;
+    }
+    if !pieces.is_empty() {
+        t.execute_batch("CREATE TABLE fichiers (id TEXT PRIMARY KEY, donnees BLOB NOT NULL);")?;
+    }
+    for id in &pieces {
+        match piece(id) {
+            Ok(donnees) => {
+                t.execute("INSERT INTO fichiers VALUES (?1, ?2)", params![id, donnees])?;
+            }
+            // Déjà perdue : le reste du classeur doit quand même être enregistré.
+            Err(Erreur::PieceAbsente) => {}
+            Err(e) => return Err(e),
+        }
     }
     t.commit()?;
     base.close().map_err(|(_, e)| e)?;

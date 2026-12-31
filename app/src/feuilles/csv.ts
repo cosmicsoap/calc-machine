@@ -16,7 +16,7 @@ const options = (list: [string, string][]) => list.map(([value, label]) => new O
 const count = (n: number, name: string) => `${n.toLocaleString("fr-FR")} ${name}${n > 1 ? "s" : ""}`;
 
 /** Demande comment lire le fichier, avec un aperçu. `null` si on renonce. */
-export async function askCsvOptions(ask: Ask, path: string): Promise<CsvOptions | null> {
+export async function askCsvOptions(ask: Ask, path: string, button = "Ouvrir"): Promise<CsvOptions | null> {
   let current = await previewCsv(path, {});
   const form = document.createElement("div");
   form.className = "list-form csv-form";
@@ -73,7 +73,7 @@ export async function askCsvOptions(ask: Ask, path: string): Promise<CsvOptions 
 
   const answer = await ask(`Ouvrir « ${baseName(path)} »`, [form], [
     ["", "Annuler"],
-    ["ok", "Ouvrir"],
+    ["ok", button],
   ]);
   return answer === "ok" ? chosen() : null;
 }
