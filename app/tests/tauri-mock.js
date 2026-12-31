@@ -36,14 +36,28 @@
         case "enregistrer": {
           if (window.__fail) throw "Disque plein";
           files.set(decodeURIComponent(options.headers.chemin), new Uint8Array(args));
-          return;
+          window.__backups = options.headers.sauvegardes;
+          return window.__backupFails ? "Clé USB absente" : null;
         }
         case "ouvrir": {
           const bytes = files.get(args.chemin);
           if (!bytes) throw "Fichier introuvable";
-          const importe = args.chemin.endsWith(".xlsx");
-          return answer({ importe, pertes: importe ? ["1 graphique"] : [] }, bytes);
+          const excel = args.chemin.endsWith(".xlsx");
+          window.__csv = args.csv;
+          return answer({ importe: excel || !!args.csv, pertes: excel ? ["1 graphique"] : [] }, bytes);
         }
+        case "apercu_csv": {
+          const { separateur = ";", decimale = separateur === "," ? "." : ",", texte } = args.choix;
+          const lignes = [[["Nom", false], ["Prix", false]], [["<b>Vis</b>", false], ["1,5", !texte]]];
+          return { separateur, decimale, lignes, total_lignes: 1200, total_colonnes: 2 };
+        }
+        case "exporter_csv":
+          window.__csv = options.headers;
+          return;
+        case "dossier_sauvegardes":
+          return args.dossier || "/moi/Documents/Calc machine/Sauvegardes";
+        case "lister_sauvegardes":
+          return window.__copies ?? [];
         case "nouveau_brouillon":
           return `/brouillons/${++drafts}.calc`;
         case "retirer_brouillon":

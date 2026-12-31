@@ -10,6 +10,8 @@
 //! fichier lisible par une autre version d'IronCalc, par un autre moteur ou par
 //! un autre logiciel.
 
+pub mod sauvegardes;
+
 use std::path::{Path, PathBuf};
 
 use ironcalc_base::Model;
@@ -127,7 +129,7 @@ fn contenu(base: &Connection, nom: &str) -> Result<Vec<u8>, Erreur> {
 mod tests {
     use super::*;
 
-    fn classeur() -> Vec<u8> {
+    pub(crate) fn classeur() -> Vec<u8> {
         let mut m = Model::new_empty("essai", "fr", "Europe/Paris", "fr").unwrap();
         m.set_user_input(0, 1, 1, "1,5".into()).unwrap();
         m.set_user_input(0, 2, 1, "=SOMME(A1;2)".into()).unwrap();
@@ -141,7 +143,7 @@ mod tests {
         m.get_formatted_cell_value(0, ligne, 1).unwrap()
     }
 
-    fn dossier(nom: &str) -> PathBuf {
+    pub(crate) fn dossier(nom: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("cm-fichier-{nom}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();

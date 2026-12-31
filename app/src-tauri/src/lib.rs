@@ -5,6 +5,8 @@
 //! l'ouverture.
 
 mod brouillons;
+mod csv;
+mod sauvegardes;
 
 use std::path::Path;
 
@@ -14,7 +16,7 @@ use tauri::ipc::{InvokeBody, Request, Response};
 /// En-tête de la réponse d'ouverture.
 #[derive(Serialize)]
 struct Ouverture {
-    /// Vrai pour un fichier Excel : l'interface en fait une copie .calc.
+    /// Vrai pour un fichier Excel ou CSV : l'interface en fait une copie .calc.
     importe: bool,
     /// Ce qui n'est pas repris du fichier d'origine.
     pertes: Vec<String>,
@@ -26,15 +28,24 @@ fn est_excel(chemin: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("xlsx") || e.eq_ignore_ascii_case("xlsm"))
 }
 
-/// Ouvre un .calc ou un fichier Excel. Réponse : longueur de l'en-tête JSON
+/// Ouvre un .calc, un fichier Excel ou CSV. Réponse : longueur de l'en-tête JSON
 /// (4 octets, petit-boutiste), en-tête, puis classeur.
 #[tauri::command(async)]
-fn ouvrir(chemin: String, fuseau: String) -> Result<Response, String> {
+fn ouvrir(chemin: String, fuseau: String, csv: Option<csv::Choix>) -> Result<Response, String> {
     let fichier = Path::new(&chemin);
     let (entete, octets) = if est_excel(fichier) {
         let contenu = std::fs::read(fichier).map_err(|e| e.to_string())?;
         let nom = fichier.file_stem().unwrap_or_default().to_string_lossy();
         let import = cm_io_xlsx::importer(&contenu, &nom, &fuseau).map_err(|e| e.to_string())?;
+        (
+            Ouverture {
+                importe: true,
+                pertes: import.pertes,
+            },
+            import.octets,
+        )
+    } else if let Some(choix) = csv {
+        let import = csv::importer(fichier, &fuseau, &choix)?;
         (
             Ouverture {
                 importe: true,
@@ -59,26 +70,49 @@ fn ouvrir(chemin: String, fuseau: String) -> Result<Response, String> {
     Ok(Response::new(reponse))
 }
 
-/// Enregistre le classeur du corps de la requête. L'extension du chemin
-/// (en-tête « chemin », encodé comme une adresse web) décide du format.
-#[tauri::command(async)]
-fn enregistrer(requete: Request<'_>) -> Result<(), String> {
-    let InvokeBody::Raw(octets) = requete.body() else {
-        return Err("Classeur absent de la demande".into());
-    };
-    let chemin = requete
+/// Texte d'un en-tête de la requête, encodé comme une adresse web.
+fn en_tete(requete: &Request<'_>, nom: &str) -> Option<String> {
+    requete
         .headers()
-        .get("chemin")
+        .get(nom)
         .and_then(|v| v.to_str().ok())
         .and_then(decoder)
-        .ok_or("Chemin du fichier absent")?;
+}
+
+fn corps<'a>(requete: &'a Request<'_>) -> Result<&'a [u8], String> {
+    match requete.body() {
+        InvokeBody::Raw(octets) => Ok(octets),
+        InvokeBody::Json(_) => Err("Classeur absent de la demande".into()),
+    }
+}
+
+/// Enregistre le classeur du corps de la requête. L'extension du chemin
+/// (en-tête « chemin ») décide du format. Avec l'en-tête « sauvegardes »
+/// (dossier, vide pour celui par défaut), garde aussi la copie du jour ; si
+/// elle échoue, l'enregistrement est fait et le problème est renvoyé.
+#[tauri::command(async)]
+fn enregistrer(app: tauri::AppHandle, requete: Request<'_>) -> Result<Option<String>, String> {
+    let octets = corps(&requete)?;
+    let chemin = en_tete(&requete, "chemin").ok_or("Chemin du fichier absent")?;
     let chemin = Path::new(&chemin);
     if est_excel(chemin) {
         let excel = cm_io_xlsx::exporter(octets).map_err(|e| e.to_string())?;
-        std::fs::write(chemin, excel).map_err(|e| e.to_string())
-    } else {
-        cm_fichier::enregistrer(chemin, octets).map_err(|e| e.to_string())
+        std::fs::write(chemin, excel).map_err(|e| e.to_string())?;
+        return Ok(None);
     }
+    let Some(dossier) = en_tete(&requete, "sauvegardes") else {
+        cm_fichier::enregistrer(chemin, octets).map_err(|e| e.to_string())?;
+        return Ok(None);
+    };
+    let racine = sauvegardes::racine(&app, &dossier);
+    let copier = |quand: fn(&Path, &Path) -> Result<(), cm_fichier::Erreur>| {
+        let racine = racine.as_ref().map_err(Clone::clone)?;
+        quand(racine, chemin).map_err(|e| e.to_string())
+    };
+    let avant = copier(cm_fichier::sauvegardes::avant);
+    cm_fichier::enregistrer(chemin, octets).map_err(|e| e.to_string())?;
+    let apres = copier(cm_fichier::sauvegardes::apres);
+    Ok(avant.and(apres).err())
 }
 
 /// Page du projet, seule adresse que l'interface peut ouvrir.
@@ -135,6 +169,11 @@ pub fn run() {
             brouillons::nouveau_brouillon,
             brouillons::retirer_brouillon,
             brouillons::fichier_present,
+            csv::apercu_csv,
+            csv::exporter_csv,
+            sauvegardes::dossier_sauvegardes,
+            sauvegardes::lister_sauvegardes,
+            sauvegardes::montrer_sauvegardes,
         ])
         .run(tauri::generate_context!())
         .expect("Calc machine n'a pas pu démarrer");

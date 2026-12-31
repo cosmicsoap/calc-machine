@@ -401,6 +401,7 @@ name = "calc-machine"
 version = "0.1.0"
 dependencies = [
  "cm-fichier",
+ "cm-io-csv",
  "cm-io-xlsx",
  "serde",
  "serde_json",
@@ -543,9 +544,19 @@ dependencies = [
 name = "cm-fichier"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "cm-io-xlsx",
  "ironcalc_base",
  "rusqlite",
+ "thiserror 2.0.27",
+]
+
+[[package]]
+name = "cm-io-csv"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "ironcalc_base",
  "thiserror 2.0.27",
 ]
 

@@ -5,6 +5,7 @@
 // disque moins d'une seconde plus tard.
 
 import * as files from "./fichiers";
+import { backupsFolder } from "./sauvegardes";
 import { newWorkbook, readWorkbook, type Workbook } from "./moteur";
 
 export interface Doc {
@@ -17,6 +18,8 @@ export interface Doc {
   zoom: number;
   state: "saved" | "saving" | "error";
   error: string;
+  /** Pourquoi la dernière sauvegarde de sécurité n'a pas été faite. */
+  backupError: string;
   /** Compte les modifications ; `savedVersion` est la dernière écrite. */
   version: number;
   savedVersion: number;
@@ -45,6 +48,7 @@ function add(name: string, path: string, draft: boolean, workbook: Workbook): Do
     zoom: 1,
     state: "saved",
     error: "",
+    backupError: "",
     version: 0,
     savedVersion: 0,
     timer: 0,
@@ -71,22 +75,30 @@ export function newDoc(): Doc {
 
 const isUntouched = (doc: Doc) => doc.draft && !doc.path && doc.version === 0;
 
-/** Ouvre un fichier. Renvoie ce qui n'a pas été repris d'un fichier Excel. */
-export async function openPath(path: string): Promise<{ doc: Doc; imported: boolean; lost: string[] }> {
+/** Ouvre un fichier. Renvoie ce qui n'a pas été repris d'un fichier Excel ou CSV. */
+export async function openPath(path: string, csv?: files.CsvOptions): Promise<{ doc: Doc; imported: boolean; lost: string[] }> {
   const already = docs.find((d) => d.path === path);
   if (already) {
     activate(already);
     return { doc: already, imported: false, lost: [] };
   }
   const blank = docs.length === 1 && isUntouched(docs[0]) ? docs[0] : null;
-  const { imported, lost, bytes } = await files.read(path);
+  const { imported, lost, bytes } = await files.read(path, csv);
   const name = files.baseName(path);
-  // Excel : on travaille sur une copie, l'original n'est jamais réécrit.
+  // Excel, CSV : on travaille sur une copie, l'original n'est jamais réécrit.
   const doc = add(name, imported ? "" : path, imported, readWorkbook(bytes));
   if (blank) remove(blank);
   activate(doc);
   if (imported) changed(doc);
   return { doc, imported, lost };
+}
+
+/** Ouvre une copie de `path` comme un nouveau classeur, à enregistrer ailleurs. */
+export async function openCopy(path: string, name: string) {
+  const { bytes } = await files.read(path);
+  const doc = add(name, "", true, readWorkbook(bytes));
+  activate(doc);
+  changed(doc);
 }
 
 /** Vide l'historique d'annulation, après des ajustements faits à l'ouverture. */
@@ -121,7 +133,7 @@ async function write(doc: Doc) {
       doc.path = await files.newDraft();
       remember();
     }
-    await files.write(doc.path, doc.workbook.toBytes());
+    doc.backupError = (await files.write(doc.path, doc.workbook.toBytes(), doc.draft ? null : backupsFolder())) ?? "";
     doc.savedVersion = version;
     doc.state = doc.version === version ? "saved" : "saving";
   } catch (error) {
@@ -136,9 +148,9 @@ export async function saveAs(doc: Doc, path: string) {
   clearTimeout(doc.timer);
   while (doc.writing) await doc.writing;
   const version = doc.version;
-  await files.write(path, doc.workbook.toBytes());
+  const backupError = (await files.write(path, doc.workbook.toBytes(), backupsFolder())) ?? "";
   const draft = doc.draft ? doc.path : "";
-  Object.assign(doc, { path, draft: false, name: files.baseName(path), savedVersion: version, state: "saved" });
+  Object.assign(doc, { backupError, path, draft: false, name: files.baseName(path), savedVersion: version, state: "saved" });
   remember();
   notify();
   if (doc.version !== version) changed(doc);

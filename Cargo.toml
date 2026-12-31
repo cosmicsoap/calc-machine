@@ -13,6 +13,7 @@ rust-version = "1.92"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # Moteur de calcul. Version exacte, identique à @ironcalc/wasm dans
 # app/package.json : les deux s'échangent le classeur sous forme binaire.
 ironcalc = "=0.10.0"
@@ -21,6 +22,7 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 roxmltree = "0.21"
 rusqlite = { version = "0.37", features = ["bundled", "blob"] }
 cm-fichier = { path = "crates/cm-fichier" }
+cm-io-csv = { path = "crates/cm-io-csv" }
 cm-io-xlsx = { path = "crates/cm-io-xlsx" }
 
 # Sans informations de débogage, pour réduire la taille du binaire.

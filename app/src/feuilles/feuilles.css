@@ -230,8 +230,9 @@ html[data-theme="dark"] dialog {
   background: var(--page);
 }
 
-#message {
-  max-width: 480px;
+#message-title,
+#message-body > * {
+  max-width: 432px;
 }
 
 #message-body {
@@ -625,4 +626,113 @@ body.guide-on #sheet-list,
 .sort-key select:first-of-type {
   flex: 1;
   min-width: 0;
+}
+
+/* --- Fichiers CSV et sauvegardes de sécurité --- */
+
+#message-body > :is(.csv-form, .backups-form) {
+  width: min(520px, 80vw);
+  max-width: none;
+}
+
+.csv-options {
+  display: flex;
+  gap: 16px;
+}
+
+.csv-options label {
+  flex: 1;
+}
+
+.csv-form select {
+  width: 100%;
+}
+
+.csv-preview {
+  max-height: 230px;
+  margin: 12px 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.csv-preview table {
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.csv-preview td {
+  max-width: 220px;
+  padding: 4px 10px;
+  overflow: hidden;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.csv-preview td.number {
+  text-align: right;
+}
+
+.backups-form h3 {
+  margin: 4px 0 6px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+#message-body .backups-list {
+  max-height: 240px;
+  margin: 0 0 12px;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  list-style: none;
+}
+
+.backups-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 10px;
+}
+
+.backups-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.backups-date {
+  flex: 1;
+}
+
+.backups-size,
+.backups-empty,
+.backups-folder {
+  color: var(--ink-soft);
+}
+
+.backups-folder {
+  overflow-wrap: anywhere;
+}
+
+.backups-error {
+  color: #c0392b;
+}
+
+.backups-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.backups-form button.small {
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--page);
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
 }

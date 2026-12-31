@@ -6,6 +6,7 @@ Télécharger : [dernière version](https://github.com/cosmicsoap/calc-machine/r
 pour Mac, Windows et Linux.
 
 - `crates/cm-fichier` : format `.calc` (SQLite), écriture sûre puis relecture
+- `crates/cm-io-csv` : lecture (séparateur, encodage et nombres devinés) et écriture CSV
 - `crates/cm-io-xlsx` : ouverture et export Excel, liste de ce qui n'est pas repris
 - `app/src-tauri` : application Tauri 2
 - `app/src` : interface TypeScript sans framework ; `moteur.ts` est le seul module qui parle à IronCalc

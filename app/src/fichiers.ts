@@ -10,8 +10,40 @@ const EXCEL = { name: "Classeur Excel", extensions: ["xlsx"] };
 
 export const baseName = (path: string) => (path.split(/[\\/]/).pop() ?? path).replace(/\.[^.]+$/, "");
 
-export async function read(path: string) {
-  const data = await invoke<ArrayBuffer>("ouvrir", { chemin: path, fuseau: timeZone() });
+/** Lecture d'un CSV. Ce qui manque est deviné. */
+export interface CsvOptions {
+  separateur?: string;
+  decimale?: string;
+  /** Laisse tout en texte. */
+  texte?: boolean;
+}
+
+export interface CsvPreview {
+  separateur: string;
+  decimale: string;
+  /** Valeur affichée, et si c'est un nombre ou une date. */
+  lignes: [string, boolean][][];
+  total_lignes: number;
+  total_colonnes: number;
+}
+
+export const isCsv = (path: string) => /\.(csv|tsv|tab|txt)$/i.test(path);
+
+export const previewCsv = (path: string, choix: CsvOptions) => invoke<CsvPreview>("apercu_csv", { chemin: path, choix });
+
+/** Écrit une feuille en CSV. `shown` : les nombres comme à l'écran. */
+export const writeCsv = (path: string, bytes: Uint8Array, sheet: number, separator: string, shown: boolean) =>
+  invoke<void>("exporter_csv", bytes, {
+    headers: {
+      chemin: encodeURIComponent(path),
+      feuille: String(sheet),
+      separateur: encodeURIComponent(separator),
+      affichees: shown ? "1" : "0",
+    },
+  });
+
+export async function read(path: string, csv?: CsvOptions) {
+  const data = await invoke<ArrayBuffer>("ouvrir", { chemin: path, fuseau: timeZone(), csv: csv ?? null });
   const length = new DataView(data).getUint32(0, true);
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, length)));
   return {
@@ -21,8 +53,15 @@ export async function read(path: string) {
   };
 }
 
-export const write = (path: string, bytes: Uint8Array) =>
-  invoke<void>("enregistrer", bytes, { headers: { chemin: encodeURIComponent(path) } });
+/** `backups` : dossier des sauvegardes de sécurité où garder la copie du jour.
+    Renvoie le problème si cette copie n'a pas pu être faite. */
+export const write = (path: string, bytes: Uint8Array, backups: string | null = null) =>
+  invoke<string | null>("enregistrer", bytes, {
+    headers: {
+      chemin: encodeURIComponent(path),
+      ...(backups === null ? {} : { sauvegardes: encodeURIComponent(backups) }),
+    },
+  });
 
 export const newDraft = () => invoke<string>("nouveau_brouillon");
 export const dropDraft = (path: string) => invoke<void>("retirer_brouillon", { chemin: path });
@@ -31,7 +70,7 @@ export const exists = (path: string) => invoke<boolean>("fichier_present", { che
 export const askOpen = () =>
   open({
     multiple: false,
-    filters: [{ name: "Classeurs", extensions: ["calc", "xlsx", "xlsm"] }],
+    filters: [{ name: "Classeurs", extensions: ["calc", "xlsx", "xlsm", "csv", "tsv", "txt"] }],
   });
 
 const withExtension = (path: string | null, extension: string) =>
@@ -42,3 +81,6 @@ export const askSave = async (name: string) =>
 
 export const askExport = async (name: string) =>
   withExtension(await save({ defaultPath: `${name}.xlsx`, filters: [EXCEL] }), "xlsx");
+
+export const askCsv = async (name: string) =>
+  withExtension(await save({ defaultPath: `${name}.csv`, filters: [{ name: "Fichier CSV", extensions: ["csv"] }] }), "csv");

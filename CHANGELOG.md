@@ -1,5 +1,7 @@
 ## 31 décembre 2026
 
+- **Sauvegardes de sécurité** : une copie par jour de chaque classeur, dans Documents/Calc machine/Sauvegardes. **Fichier > Sauvegardes de sécurité…** les montre et en ouvre une.
+- **Fichiers CSV** : **Fichier > Ouvrir…** les lit, avec un aperçu, et **Fichier > Exporter la feuille en CSV…** en écrit.
 - **Rechercher et remplacer** (⌘F), dans la feuille ou dans tout le classeur, sans se soucier des accents.
 - **Trier** : un nouveau menu **Données** trie un tableau selon une ou deux colonnes, avec les accents à leur place et la ligne de titres gardée en haut.
 - **Filtrer** : **Données > Filtre** pose un bouton sur chaque titre pour choisir les valeurs ou une condition. Les filtres des fichiers Excel sont repris et gardés à l'export.

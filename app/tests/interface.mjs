@@ -262,11 +262,95 @@ await test("ouvrir un Excel crée une copie et annonce les pertes", async (page,
   await page.waitForSelector("#message[open]");
   assert.match(await page.textContent("#message-body"), /1 graphique/);
   await page.click("#message button.primary");
+  await page.waitForFunction(() => document.activeElement.matches(".cell-editor"));
   assert.equal(await shown("A1"), "origine");
   await type("A1", "changé");
   await saved();
   assert.ok(await page.evaluate(() => window.__files.get("/moi/Ventes.xlsx") === window.__before));
   assert.match(await page.textContent("#save-status"), /Brouillon/);
+});
+
+await test("CSV : aperçu, ouverture et export", async (page, { type, saved, k, shown, menu }) => {
+  await type("A1", "contenu");
+  await saved();
+  await page.evaluate(() => {
+    window.__files.set("/moi/prix.csv", window.__files.get("/brouillons/1.calc"));
+    window.__dialog = "/moi/prix.csv";
+  });
+  const open = async () => {
+    await k.press("Control+o");
+    await page.waitForSelector("#message[open]");
+  };
+  await open();
+  assert.equal(await page.textContent(".csv-preview tr:nth-child(2) td"), "<b>Vis</b>");
+  assert.match(await page.textContent("#csv-size"), /1.200 lignes, 2 colonnes/);
+  assert.equal(await page.inputValue("#csv-decimal"), ",");
+  await page.selectOption("#csv-separator", ",");
+  await page.waitForFunction(() => document.querySelector("#csv-decimal").value === ".");
+  await page.locator("#message button", { hasText: "Annuler" }).click();
+  assert.equal(await page.locator(".doc-tab").count(), 1);
+  await open();
+  await page.uncheck("#csv-convert");
+  await page.click("#message button.primary");
+  await page.waitForFunction(() => document.querySelector("#file-name").textContent === "prix");
+  assert.deepEqual(await page.evaluate(() => window.__csv), { separateur: ";", decimale: ",", texte: true });
+  assert.equal(await shown("A1"), "contenu");
+  await saved();
+  assert.match(await page.textContent("#save-status"), /Brouillon/);
+
+  await page.evaluate(() => (window.__dialog = "/moi/été"));
+  await menu("Fichier", "Exporter la feuille en CSV…");
+  await page.selectOption("#csv-separator", ",");
+  await page.click("#message button.primary");
+  await page.waitForFunction(() => window.__csv.feuille);
+  assert.deepEqual(await page.evaluate(() => window.__csv), {
+    chemin: encodeURIComponent("/moi/été.csv"),
+    feuille: "0",
+    separateur: "%2C",
+    affichees: "0",
+  });
+});
+
+await test("sauvegardes de sécurité : copies, dossier, réglage", async (page, { type, saved, k, shown, menu }) => {
+  const backups = () => menu("Fichier", "Sauvegardes de sécurité…").then(() => page.waitForSelector(".backups-form"));
+  await type("A1", "avant");
+  await saved();
+  assert.equal(await page.evaluate(() => window.__backups), undefined); // pas pour un brouillon
+  await backups();
+  assert.match(await page.textContent(".backups-list"), /pas encore de nom/);
+  await page.click("#message button.primary");
+  await page.evaluate(() => (window.__dialog = "/moi/Budget.calc"));
+  await k.press("Control+s");
+  await page.waitForFunction(() => document.querySelector("#file-name").textContent === "Budget");
+  assert.equal(await page.evaluate(() => window.__backups), "");
+  await page.evaluate(() => {
+    window.__files.set("/copies/Budget.calc", window.__files.get("/moi/Budget.calc"));
+    window.__copies = [{ jour: "2026-12-17", chemin: "/copies/Budget.calc", taille: 20480 }];
+  });
+  await type("A1", "après");
+  await saved();
+  await backups();
+  assert.match(await page.textContent(".backups-list"), /Jeudi 17 décembre 202620 Ko/);
+  await page.evaluate(() => (window.__dialog = "/Volumes/Clé été"));
+  await page.locator("#message button", { hasText: "Changer de dossier" }).click();
+  await page.waitForFunction(() => document.querySelector(".backups-folder").textContent.includes("Clé été"));
+  await page.locator("#message button", { hasText: "Ouvrir une copie" }).click();
+  await page.waitForFunction(() => document.querySelector("#file-name").textContent === "Budget (jeudi 17 décembre 2026)");
+  assert.equal(await shown("A1"), "avant");
+  await page.locator(".doc-tab", { hasText: /^Budget×$/ }).click();
+  assert.equal(await shown("A1"), "après");
+  await page.evaluate(() => (window.__backupFails = true));
+  await type("A2", "x");
+  await page.waitForFunction(() => /sans copie/.test(document.querySelector("#save-status").textContent));
+  assert.equal(await page.evaluate(() => window.__backups), encodeURIComponent("/Volumes/Clé été"));
+  await backups();
+  assert.match(await page.textContent(".backups-error"), /Clé USB absente/);
+  await page.uncheck("#backups-on");
+  await page.click("#message button.primary");
+  await page.evaluate(() => (window.__backupFails = false));
+  await type("A2", "y");
+  await page.waitForFunction(() => document.querySelector("#save-status").textContent === "Enregistré");
+  assert.equal(await page.evaluate(() => window.__backups), undefined);
 });
 
 await test("un échec d'enregistrement se voit", async (page, { type }) => {

@@ -11,7 +11,8 @@ Le guide a son propre onglet en haut de la fenêtre. Pour revenir à votre class
 - La **recherche**, le **tri** et les **filtres**.
 - Des **listes déroulantes**, des bordures, des couleurs, des formats de nombre et de date.
 - L'ouverture des fichiers **Excel (.xlsx)**, sans jamais modifier l'original, et l'export vers Excel.
-- L'enregistrement automatique, et des mises à jour automatiques.
+- L'ouverture et l'export des fichiers **CSV**.
+- L'enregistrement automatique, une **copie de sécurité par jour**, et des mises à jour automatiques.
 
 Les raccourcis sont écrits pour Mac (⌘). Sur Windows et Linux, utilisez **Ctrl** à la place de ⌘. La liste complète, écrite pour votre ordinateur, est dans **Aide > Raccourcis clavier** (⌘/).
 
@@ -110,6 +111,14 @@ La même fenêtre sert à modifier ou à retirer la liste. Copier une cellule ne
 
 Calc machine **enregistre tout seul**, moins d'une seconde après chaque modification. Un classeur sans nom est gardé comme brouillon sur votre ordinateur. **Fichier > Enregistrer** (⌘S) lui donne un nom et un dossier, au format **.calc**.
 
+### Sauvegardes de sécurité
+
+Comme tout s'enregistre au fur et à mesure, Calc machine garde aussi **une copie par jour** de chaque classeur qui a un nom. Si des lignes ont disparu ou qu'un classeur a été effacé par erreur, vous retrouvez son état d'un jour précédent. On garde les 14 derniers jours, puis un jour par mois pendant un an.
+
+**Fichier > Sauvegardes de sécurité…** montre les copies du classeur ouvert. **Ouvrir une copie** l'affiche comme un nouveau classeur, à côté de l'original : enregistrez-la sous un autre nom, ou recopiez-en les cellules voulues.
+
+Les copies sont de vrais fichiers .calc, rangés dans **Documents/Calc machine/Sauvegardes**, un dossier par classeur. Choisissez un autre disque ou une clé USB pour vous protéger aussi d'une panne de l'ordinateur, ou décochez la case pour ne plus en faire.
+
 ## Fichiers Excel
 
 **Fichier > Ouvrir…** (⌘O) ouvre aussi les fichiers **.xlsx**. Vous travaillez toujours sur une **copie** : le fichier d'origine n'est jamais modifié.
@@ -119,6 +128,18 @@ Calc machine **enregistre tout seul**, moins d'une seconde après chaque modific
 - Les graphiques, les images, les commentaires, les tableaux croisés et les macros ne sont pas repris. Si le fichier en contient, Calc machine vous le dit à l'ouverture.
 
 **Fichier > Exporter en Excel** crée un nouveau fichier .xlsx.
+
+## Fichiers CSV
+
+Un fichier **.csv** est un tableau en simple texte, que presque tous les logiciels, banques et sites savent produire.
+
+**Fichier > Ouvrir…** (⌘O) montre un aperçu avant l'ouverture. Calc machine devine le séparateur des colonnes et l'écriture des décimales : corrigez-les si l'aperçu n'a pas l'air juste. Le fichier d'origine n'est jamais modifié.
+
+- Les nombres, les montants en euros, les pourcentages et les dates sont reconnus. Décochez **Reconnaître les nombres et les dates** pour tout garder en texte.
+- Les codes postaux et les numéros de téléphone gardent leur zéro en tête.
+- Un texte qui commence par `=` n'est jamais calculé.
+
+**Fichier > Exporter la feuille en CSV…** écrit la feuille affichée, lignes masquées comprises. Choisissez **Point-virgule** pour Excel en français, **Virgule** pour un logiciel en anglais. Seules les valeurs sont gardées, sans formules ni mise en forme.
 
 ## Mises à jour
 

@@ -12,6 +12,8 @@ import { THEME_LABELS, initTheme, keepPageLight, setKeepPageLight, setTheme, the
 import { checkForUpdates } from "./commun/updates";
 import * as docs from "./documents";
 import { FindBar } from "./feuilles/chercher";
+import { askBackup } from "./feuilles/copies";
+import { askCsvExport, askCsvOptions } from "./feuilles/csv";
 import { filterPanel } from "./feuilles/filtre";
 import { Grid, type Hit } from "./feuilles/grille";
 import { SheetPanel } from "./feuilles/panneau";
@@ -123,12 +125,16 @@ function ask(title: string, body: Body, buttons: [string, string][]): Promise<st
     }),
   );
   dialog.returnValue = "";
+  const before = document.activeElement;
   dialog.showModal();
   return new Promise((resolve) => {
     dialog.addEventListener(
       "close",
       () => {
-        editor.focus();
+        // « close » arrive un peu après la fermeture : ne pas reprendre le
+        // clavier à un champ choisi entre-temps.
+        const now = document.activeElement;
+        if (now === before || !now?.matches("input, textarea, select")) editor.focus();
         resolve(dialog.returnValue);
       },
       { once: true },
@@ -164,20 +170,24 @@ function widenAll() {
 
 async function openPath(path: string) {
   try {
-    const { doc, imported, lost } = await docs.openPath(path);
+    // Fichier texte : il faut dire comment le lire.
+    const csv = files.isCsv(path) ? await askCsvOptions(ask, path) : undefined;
+    if (csv === null) return;
+    const { doc, imported, lost } = await docs.openPath(path, csv);
     guide.hide();
     refresh();
     if (!imported) return;
     // Lexend, plus large que la police du fichier, ne doit pas masquer un nombre.
     widenAll();
+    if (csv && !lost.length) return;
     const p = (text: string) => Object.assign(document.createElement("p"), { textContent: text });
-    const body: HTMLElement[] = [p(`Vous travaillez sur une copie de « ${doc.name} ». Le fichier Excel d'origine ne sera pas modifié.`)];
+    const body: HTMLElement[] = [p(`Vous travaillez sur une copie de « ${doc.name} ». Le fichier d'origine ne sera pas modifié.`)];
     if (lost.length) {
       const list = document.createElement("ul");
       list.append(...lost.map((text) => Object.assign(document.createElement("li"), { textContent: text })));
       body.push(p("Ces éléments ne sont pas repris dans la copie :"), list);
     }
-    await ask("Classeur Excel ouvert", body, [["", "OK"]]);
+    await ask(csv ? "Fichier CSV ouvert" : "Classeur Excel ouvert", body, [["", "OK"]]);
   } catch (error) {
     showError(error);
   }
@@ -212,6 +222,35 @@ async function exportExcel() {
   if (!path) return;
   try {
     await files.write(path, doc.workbook.toBytes());
+  } catch (error) {
+    showError(error);
+  }
+}
+
+async function exportCsv() {
+  if (!editor.commit()) return;
+  const { sheet } = grid;
+  const { name } = book().getWorksheetsProperties()[sheet];
+  const choice = await askCsvExport(ask, name);
+  if (!choice) return;
+  const path = await files.askCsv(book().getWorksheetsProperties().length > 1 ? name : docs.activeDoc().name);
+  if (!path) return;
+  try {
+    await files.writeCsv(path, book().toBytes(), sheet, choice.separator, choice.shown);
+  } catch (error) {
+    showError(error);
+  }
+}
+
+async function openBackups() {
+  if (!editor.commit()) return;
+  const doc = docs.activeDoc();
+  try {
+    await docs.save(doc);
+    const copy = await askBackup(ask, doc);
+    if (!copy) return;
+    await docs.openCopy(copy.path, `${doc.name} (${copy.label})`);
+    refresh();
   } catch (error) {
     showError(error);
   }
@@ -316,7 +355,7 @@ function renderDocs() {
     return;
   }
   $("file-name").textContent = active.name;
-  status.title = active.error;
+  status.title = active.error || active.backupError;
   status.textContent =
     active.state === "error"
       ? "Échec de l'enregistrement"
@@ -328,7 +367,9 @@ function renderDocs() {
           ? active.version
             ? "Brouillon conservé sur cet ordinateur"
             : ""
-          : "Enregistré";
+          : active.backupError
+            ? "Enregistré, sans copie de sécurité"
+            : "Enregistré";
   document.title = `${active.name} – Calc machine`;
 }
 
@@ -877,6 +918,9 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       { label: "Enregistrer", shortcut: "⌘S", action: () => void saveNow() },
       { label: "Enregistrer sous…", shortcut: "⇧⌘S", action: () => void saveAs() },
       { label: "Exporter en Excel (.xlsx)…", action: () => void exportExcel() },
+      { label: "Exporter la feuille en CSV…", action: () => void exportCsv() },
+      SEP,
+      { label: "Sauvegardes de sécurité…", action: () => void openBackups() },
       SEP,
       { label: "Fermer le classeur", shortcut: "⌘W", action: () => (guide.shown ? closeGuide() : void closeDoc()) },
     ],
