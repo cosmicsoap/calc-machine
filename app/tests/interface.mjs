@@ -169,6 +169,28 @@ await test("copier, couper, coller", async (page, { type, go, k, shown, content 
   assert.equal(await shown("H2"), "2,5");
 });
 
+await test("coller un tableau : lignes vides et inégales", async (page, { go, k, content }) => {
+  await page.evaluate(() => navigator.clipboard.writeText('Titre, "long"\r\n\r\nNom\tVille\tNote\r\n"a\nb"\tLyon\r\n\t\t=1+1\r\n'));
+  await go("B2");
+  await k.press("Control+v");
+  const found = [];
+  for (const cell of ["B2", "C2", "B3", "B4", "D4", "B5", "C5", "D5", "B6", "D6", "B7"]) found.push(await content(cell));
+  assert.deepEqual(found, ['Titre, "long"', "", "", "Nom", "Note", "a\nb", "Lyon", "", "", "=1+1", ""]);
+});
+
+await test("fusionner des cellules remplies : demande, puis s'annule en une fois", async (page, { type, go, menu, content, k }) => {
+  await type("A1", "titre", "autre");
+  await go("A1:B2");
+  await menu("Format", "Fusionner les cellules");
+  assert.match(await page.textContent("#message-body"), /Seul le contenu de A1/);
+  await page.click("#message button.primary");
+  assert.equal(await content("A1"), "titre");
+  await go("A2");
+  assert.equal(await page.inputValue("#name-box"), "A1"); // A2 fait partie de A1
+  await k.press("Control+z");
+  assert.equal(await content("A2"), "autre");
+});
+
 await test("recopie avec la poignée", async (page, { type, go, at, shown }) => {
   await type("A1", "1", "2");
   await go("A1:A2");
@@ -309,6 +331,42 @@ await test("CSV : aperçu, ouverture et export", async (page, { type, saved, k, 
     separateur: "%2C",
     affichees: "0",
   });
+});
+
+await test("PDF : pages, titres répétés, sélection", async (page, { go, k, menu }) => {
+  const lines = ["Nom\tDate", ...Array.from({ length: 80 }, (_, i) => `Élodie ${i}\t31/12/2026`)];
+  await page.evaluate((t) => navigator.clipboard.writeText(t), lines.join("\n"));
+  await go("A1");
+  await k.press("Control+v");
+  await menu("Affichage", "Figer", "La première ligne");
+  const make = async (options) => {
+    await page.evaluate(() => ((window.__pdf = null), (window.__dialog = "/moi/Liste")));
+    await k.press("Control+p");
+    await page.waitForSelector(".pdf-form");
+    for (const [id, value] of Object.entries(options)) await page.selectOption(`#pdf-${id}`, value);
+    await page.click("#message button.primary");
+    await page.waitForFunction(() => window.__pdf);
+    await page.waitForFunction(() => /PDF enregistré/.test(document.querySelector("#message-title").textContent));
+    await page.click("#message button.primary");
+    const { pages, polices } = await page.evaluate(() => window.__pdf);
+    assert.deepEqual(polices[0], { famille: "Lexend", graisse: 300, italique: false });
+    return pages.map((p) => ({ ...p, texts: p.traces.filter((t) => t.t === "x").map((t) => t.s) }));
+  };
+  const pages = await make({});
+  assert.equal(pages.length, 3);
+  assert.ok(pages[0].largeur < pages[0].hauteur);
+  for (const p of pages) assert.equal(p.texts[0], "Nom");
+  // Chaque ligne une fois, et une date collée tient dans sa colonne.
+  const all = pages.flatMap((p) => p.texts);
+  for (let i = 0; i < 80; i++) assert.equal(all.filter((t) => t === `Élodie ${i}`).length, 1);
+  assert.equal(all.filter((t) => t === "31/12/2026").length, 80);
+  assert.ok(pages[2].texts.includes("3 / 3"));
+  assert.equal((await make({ fit: "page" })).length, 1);
+  await go("A2:B3");
+  const [part, ...rest] = await make({ zone: "range", orientation: "landscape" });
+  assert.equal(rest.length, 0);
+  assert.deepEqual(part.texts, ["Élodie 0", "31/12/2026", "Élodie 1", "31/12/2026"]);
+  assert.ok(part.largeur > part.hauteur);
 });
 
 await test("sauvegardes de sécurité : copies, dossier, réglage", async (page, { type, saved, k, shown, menu }) => {

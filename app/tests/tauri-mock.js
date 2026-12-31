@@ -54,6 +54,9 @@
         case "exporter_csv":
           window.__csv = options.headers;
           return;
+        case "exporter_pdf":
+          window.__pdf = JSON.parse(new TextDecoder().decode(args));
+          return;
         case "dossier_sauvegardes":
           return args.dossier || "/moi/Documents/Calc machine/Sauvegardes";
         case "lister_sauvegardes":

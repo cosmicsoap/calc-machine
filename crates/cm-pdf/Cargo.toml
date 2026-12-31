@@ -1,0 +1,14 @@
+[package]
+name = "cm-pdf"
+description = "Écrit en PDF les pages dessinées par l'interface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fontdb.workspace = true
+krilla.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ttf-parser.workspace = true

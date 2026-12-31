@@ -86,6 +86,22 @@ export function formulaRanges(formula: string): Range[] {
   return found;
 }
 
+/** Prépare un tableau copié ailleurs pour le moteur, qui s'arrête à la première
+    ligne d'une autre longueur et saute les lignes vides. */
+export function evenRows(text: string): string {
+  const rows: string[][] = [[]];
+  // Un champ, entre guillemets ou non, puis une tabulation, une fin de ligne ou
+  // la fin du texte.
+  const field = /(?:"((?:[^"]|"")*)"(?=[\t\n]|$)|([^\t\n]*))(\t|\n|$)/g;
+  for (const m of text.replace(/\r\n?/g, "\n").replace(/\n$/, "").matchAll(field)) {
+    rows[rows.length - 1].push(m[1] === undefined ? m[2] : m[1].replace(/""/g, '"'));
+    if (m[3] === "\n") rows.push([]);
+    if (!m[3]) break;
+  }
+  const width = Math.max(...rows.map((r) => r.length));
+  return rows.map((r) => Array.from({ length: width }, (_, i) => `"${(r[i] ?? "").replace(/"/g, '""')}"`).join("\t")).join("\n");
+}
+
 /** Ajoute les parenthèses fermantes oubliées : « =SOMME(A1 » → « =SOMME(A1) ». */
 export function closeParentheses(formula: string): string {
   if (!formula.startsWith("=")) return formula;

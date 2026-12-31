@@ -11,7 +11,7 @@ Le guide a son propre onglet en haut de la fenêtre. Pour revenir à votre class
 - La **recherche**, le **tri** et les **filtres**.
 - Des **listes déroulantes**, des bordures, des couleurs, des formats de nombre et de date.
 - L'ouverture des fichiers **Excel (.xlsx)**, sans jamais modifier l'original, et l'export vers Excel.
-- L'ouverture et l'export des fichiers **CSV**.
+- L'ouverture et l'export des fichiers **CSV**, l'export en **PDF**.
 - L'enregistrement automatique, une **copie de sécurité par jour**, et des mises à jour automatiques.
 
 Les raccourcis sont écrits pour Mac (⌘). Sur Windows et Linux, utilisez **Ctrl** à la place de ⌘. La liste complète, écrite pour votre ordinateur, est dans **Aide > Raccourcis clavier** (⌘/).
@@ -140,6 +140,15 @@ Un fichier **.csv** est un tableau en simple texte, que presque tous les logicie
 - Un texte qui commence par `=` n'est jamais calculé.
 
 **Fichier > Exporter la feuille en CSV…** écrit la feuille affichée, lignes masquées comprises. Choisissez **Point-virgule** pour Excel en français, **Virgule** pour un logiciel en anglais. Seules les valeurs sont gardées, sans formules ni mise en forme.
+
+## PDF et impression
+
+**Fichier > Exporter en PDF…** (⌘P) met la feuille en pages. Pour imprimer, ouvrez ensuite le PDF et imprimez-le.
+
+- **Contenu** : la feuille, la sélection ou toutes les feuilles.
+- **Taille** : la feuille est réduite pour tenir en largeur, réduite pour tenir sur une page, ou laissée à sa taille réelle, sur plusieurs pages côte à côte s'il le faut.
+- **Orientation** : en automatique, le paysage est choisi pour les tableaux larges.
+- Les **lignes figées** (Affichage > Figer) reviennent en haut de chaque page, et les lignes masquées par un filtre n'y sont pas.
 
 ## Mises à jour
 

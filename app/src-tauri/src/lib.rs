@@ -6,6 +6,7 @@
 
 mod brouillons;
 mod csv;
+mod pdf;
 mod sauvegardes;
 
 use std::path::Path;
@@ -171,6 +172,8 @@ pub fn run() {
             brouillons::fichier_present,
             csv::apercu_csv,
             csv::exporter_csv,
+            pdf::exporter_pdf,
+            pdf::ouvrir_pdf,
             sauvegardes::dossier_sauvegardes,
             sauvegardes::lister_sauvegardes,
             sauvegardes::montrer_sauvegardes,

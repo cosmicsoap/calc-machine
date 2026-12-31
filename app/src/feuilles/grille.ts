@@ -7,63 +7,24 @@
 
 import {
   CELL_NUMBER,
-  CELL_TEXT,
   LAST_COLUMN,
   LAST_ROW,
   columnName,
-  fontName,
-  type CellStyle,
-  type MergedCell,
   type Range,
   type Workbook,
 } from "../moteur";
 import { listAt, readLists, type List } from "../listes";
 import { readFilter, type SheetFilter } from "../tri";
 import { Axis } from "./axe";
+import { DARK, LIGHT, PADDING, Painter, UI_FONT, fontOf, lineHeight } from "./dessin";
+
+export { fontOf, lineHeight };
 
 const HEADER_H = 24;
-const PADDING = 5;
-/** Un point (Excel) vaut 4/3 de pixel. */
-const POINT = 4 / 3;
 /** Hauteur maximale d'un élément qui défile, sûre dans tous les navigateurs. */
 const MAX_SCROLL = 30_000_000;
-/** Colonnes relues à gauche de l'écran, pour les textes qui débordent. */
-const OVERFLOW = 8;
 /** Largeur de la flèche d'une liste déroulante. */
 const ARROW = 18;
-
-const LIGHT = {
-  page: "#ffffff",
-  ink: "#17181a",
-  grid: "#e0e3e7",
-  header: "#eceff2",
-  headerInk: "#525b66",
-  /** Numéros des lignes gardées par un filtre. */
-  kept: "#1155cc",
-  headerActive: "#d6dfe8",
-  headerFull: "#465a70",
-  line: "#cfd5dc",
-  accent: "#465a70",
-  selection: "rgb(70 90 112 / 0.1)",
-};
-
-/** Mode sombre : couleurs qui donnent, une fois inversées, les gris de
-    l'interface sombre au lieu d'un noir pur. */
-const DARK: typeof LIGHT = {
-  ...LIGHT,
-  page: "#cdd0d3",
-  ink: "#0a0b0c",
-  grid: "#b9bdc2",
-  header: "#dadde0",
-  headerInk: "#3f4650",
-  headerActive: "#b3bfcb",
-  headerFull: "#33475c",
-  line: "#aab0b7",
-  accent: "#2f4256",
-  selection: "rgb(20 45 75 / 0.16)",
-};
-
-let COLORS = LIGHT;
 
 /** Couleurs des plages citées dans la formule en cours. */
 export const REFERENCE_COLORS = ["#1155cc", "#c0392b", "#7b3fa0", "#1e7d46", "#b45f06", "#0b7285"];
@@ -92,14 +53,9 @@ export interface GridEvents {
   onError: (error: unknown) => void;
 }
 
-export class Grid {
+export class Grid extends Painter<CanvasRenderingContext2D> {
   private readonly canvas: HTMLCanvasElement;
   private readonly spacer: HTMLElement;
-  private readonly ctx: CanvasRenderingContext2D;
-  private book!: Workbook;
-  private rows!: Axis;
-  private columns!: Axis;
-  private merged: MergedCell[] = [];
   private lists: List[] = [];
   filter: SheetFilter | null = null;
   /** Résultats de la recherche dans cette feuille, surlignés. Clés de `cellKey`. */
@@ -126,6 +82,7 @@ export class Grid {
     readonly scroller: HTMLElement,
     private readonly events: GridEvents,
   ) {
+    super();
     this.canvas = document.createElement("canvas");
     this.spacer = document.createElement("div");
     this.spacer.className = "grid-spacer";
@@ -239,11 +196,11 @@ export class Grid {
     return this.scroller.scrollTop / this.zoom;
   }
 
-  private x(column: number) {
+  protected x(column: number) {
     return this.headerW + this.columns.start(column) - (column > this.frozenColumns ? this.scrollX : 0);
   }
 
-  private y(row: number) {
+  protected y(row: number) {
     return HEADER_H + this.rows.start(row) - (row > this.frozenRows ? this.scrollY : 0);
   }
 
@@ -253,21 +210,6 @@ export class Grid {
 
   private get frozenH() {
     return this.rows.start(this.frozenRows + 1);
-  }
-
-  private rect(r: Range) {
-    const x = this.x(r.c1);
-    const y = this.y(r.r1);
-    // Une plage à cheval sur les volets figés s'étire avec le défilement.
-    const right = Math.max(x, this.x(r.c2) + this.columns.sizeOf(r.c2));
-    const bottom = Math.max(y, this.y(r.r2) + this.rows.sizeOf(r.r2));
-    return { x, y, w: right - x, h: bottom - y };
-  }
-
-  mergedAt(row: number, column: number): MergedCell | undefined {
-    return this.merged.find(
-      (m) => row >= m.row && row < m.row + m.height && column >= m.column && column < m.column + m.width,
-    );
   }
 
   listAt(row: number, column: number): List | undefined {
@@ -762,11 +704,11 @@ export class Grid {
     });
   }
 
-  /** Élargit les colonnes dont un nombre ne tient plus, sur toute la feuille.
-      Sert après un changement de police. */
-  widenNumbers() {
+  /** Élargit les colonnes dont un nombre ne tient plus, sur toute la feuille ou
+      dans une plage. Sert après un changement de police ou un collage. */
+  widenNumbers(range?: Range) {
     const sheet = this.sheet;
-    for (let c = 1; c <= this.lastColumn; c++) {
+    for (let c = range?.c1 ?? 1; c <= (range?.c2 ?? this.lastColumn); c++) {
       const now = this.columns.sizeOf(c);
       if (!now) continue;
       let width = 0;
@@ -817,7 +759,7 @@ export class Grid {
   private paint() {
     const { ctx, canvas, scroller, zoom } = this;
     const root = document.documentElement;
-    COLORS = root.dataset.theme === "dark" && !root.classList.contains("page-light") ? DARK : LIGHT;
+    this.colors = root.dataset.theme === "dark" && !root.classList.contains("page-light") ? DARK : LIGHT;
     const w = scroller.clientWidth;
     const h = scroller.clientHeight;
     this.dpr = window.devicePixelRatio || 1;
@@ -832,7 +774,7 @@ export class Grid {
     const W = w / zoom;
     const H = h / zoom;
     ctx.setTransform(this.dpr * zoom, 0, 0, this.dpr * zoom, 0, 0);
-    ctx.fillStyle = COLORS.page;
+    ctx.fillStyle = this.colors.page;
     ctx.fillRect(0, 0, W, H);
 
     const fx = this.headerW + this.frozenW;
@@ -853,7 +795,7 @@ export class Grid {
     if (fc) ctx.fillRect(fx - 1, 0, 1.5, H);
     this.paintHeaders(main, fx, fy, W, H);
     if (this.guide) {
-      ctx.fillStyle = COLORS.accent;
+      ctx.fillStyle = this.colors.accent;
       if (this.guide.axis === "column") ctx.fillRect(this.guide.position - 1, 0, 2, H);
       else ctx.fillRect(0, this.guide.position - 1, W, 2);
     }
@@ -862,103 +804,36 @@ export class Grid {
   /** Dessine un volet : un quart de la fenêtre quand lignes et colonnes sont figées. */
   private paintPart(part: Range, left: number, top: number, right: number, bottom: number) {
     if (right <= left || bottom <= top) return;
-    const { ctx, book } = this;
-    const sheet = this.sheet;
-    const lines = book.getShowGridLines(sheet);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(left, top, right - left, bottom - top);
-    ctx.clip();
-
-    // Quelques colonnes de plus de chaque côté, pour les textes qui débordent.
     // Feuille défilée, les colonnes figées et les autres ne sont plus voisines :
     // chaque volet s'arrête alors à la limite.
     const fixed = this.frozenColumns;
     const apart = fixed > 0 && this.scrollX > 0;
-    const firstColumn = Math.max(1, apart && part.c1 > fixed ? fixed + 1 : 1, part.c1 - OVERFLOW);
-    const lastColumn = apart && part.c2 <= fixed ? part.c2 : Math.min(LAST_COLUMN, part.c2 + 1);
-    const width = lastColumn - firstColumn + 1;
-    const block = book.getCellsBlock(sheet, part.r1, firstColumn, width, part.r2 - part.r1 + 1);
-    const styleOf = (row: number, column: number) =>
-      block.styles[block.style_indices[(row - part.r1) * width + column - firstColumn]].style;
-
-    if (lines) {
-      ctx.fillStyle = COLORS.grid;
-      for (let c = part.c1; c <= part.c2; c++) {
-        const size = this.columns.sizeOf(c);
-        if (size) ctx.fillRect(this.x(c) + size - 1, top, 1, bottom - top);
-      }
-      for (let r = part.r1; r <= part.r2; r++) {
-        const size = this.rows.sizeOf(r);
-        if (size) ctx.fillRect(left, this.y(r) + size - 1, right - left, 1);
-      }
-    }
-    for (const run of block.fills) {
-      if (!run.color) continue;
-      const x = this.x(run.column);
-      const end = run.column + run.width - 1;
-      ctx.fillStyle = run.color;
-      ctx.fillRect(x - 1, this.y(run.row) - 1, this.x(end) + this.columns.sizeOf(end) - x + 1, this.rows.sizeOf(run.row) + 1);
-    }
-
-    if (this.found.size) {
-      ctx.fillStyle = "#ffe08a";
-      for (let r = part.r1; r <= part.r2; r++) {
-        for (let c = part.c1; c <= part.c2; c++) {
-          if (!this.found.has(cellKey(r, c))) continue;
-          ctx.fillRect(this.x(c), this.y(r), this.columns.sizeOf(c) - 1, this.rows.sizeOf(r) - 1);
-        }
-      }
-    }
-
-    const filled = new Set(block.texts.filter((c) => c.text).map((c) => c.row * 32768 + c.column));
-    for (const cell of block.texts) {
-      if (!cell.text || this.mergedAt(cell.row, cell.column)) continue;
-      const h = this.rows.sizeOf(cell.row);
-      const w = this.columns.sizeOf(cell.column);
-      if (!h || !w) continue;
-      const style = styleOf(cell.row, cell.column);
-      // La flèche prend sa place à droite ; un nombre garde toute la largeur.
-      const arrow =
-        this.hasFilter(cell.row, cell.column) || (cell.cell_type !== CELL_NUMBER && this.hasArrow(cell.row, cell.column)) ? ARROW - PADDING : 0;
-      const free = (column: number) =>
-        column >= 1 && !filled.has(cell.row * 32768 + column) && !this.mergedAt(cell.row, column);
-      this.paintText(cell.text, style, cell.cell_type, cell.color, this.x(cell.column), this.y(cell.row), w - arrow, h, arrow ? undefined : (room) => {
-        // Un texte long déborde sur les cellules vides voisines.
-        let before = 0;
-        let after = 0;
-        for (let c = cell.column + 1; after < room.after && c <= lastColumn && free(c); c++) after += this.columns.sizeOf(c);
-        for (let c = cell.column - 1; before < room.before && c >= firstColumn && free(c); c--) before += this.columns.sizeOf(c);
-        return { before, after };
-      });
-    }
-    for (let r = part.r1; r <= part.r2; r++) {
-      for (let c = part.c1; c <= part.c2; c++) {
-        const { border } = styleOf(r, c);
-        if (border.top || border.bottom || border.left || border.right) {
-          this.paintBorder(border, this.x(c), this.y(r), this.columns.sizeOf(c), this.rows.sizeOf(r));
-        }
-      }
-    }
-
-    this.paintArrows(part);
-
-    for (const m of this.merged) {
-      const range = { r1: m.row, c1: m.column, r2: m.row + m.height - 1, c2: m.column + m.width - 1 };
-      if (range.r1 > part.r2 || range.r2 < part.r1 || range.c1 > part.c2 || range.c2 < part.c1) continue;
-      const { x, y, w, h } = this.rect(range);
-      const one = book.getCellsBlock(sheet, m.row, m.column, 1, 1);
-      const { style } = one.styles[0];
-      ctx.fillStyle = one.fills[0]?.color || COLORS.page;
-      ctx.fillRect(x, y, w - 1, h - 1);
-      const cell = one.texts[0];
-      if (cell?.text) this.paintText(cell.text, style, cell.cell_type, cell.color, x, y, w, h);
-      this.paintBorder(style.border, x, y, w, h);
-    }
-
+    this.ctx.save();
+    this.paintCells(part, { left, top, right, bottom }, {
+      first: apart && part.c1 > fixed ? fixed + 1 : 1,
+      last: apart && part.c2 <= fixed ? part.c2 : LAST_COLUMN,
+      gridLines: this.book.getShowGridLines(this.sheet),
+    });
     this.paintFilters(part);
     this.paintSelection();
-    ctx.restore();
+    this.ctx.restore();
+  }
+
+  /** Surligne les résultats de la recherche. */
+  protected override paintBehind(part: Range) {
+    if (!this.found.size) return;
+    this.ctx.fillStyle = "#ffe08a";
+    for (let r = part.r1; r <= part.r2; r++) {
+      for (let c = part.c1; c <= part.c2; c++) {
+        if (!this.found.has(cellKey(r, c))) continue;
+        this.ctx.fillRect(this.x(c), this.y(r), this.columns.sizeOf(c) - 1, this.rows.sizeOf(r) - 1);
+      }
+    }
+  }
+
+  /** Une flèche prend sa place à droite ; un nombre garde toute la largeur. */
+  protected override buttonWidth(row: number, column: number, type: number) {
+    return this.hasFilter(row, column) || (type !== CELL_NUMBER && this.hasArrow(row, column)) ? ARROW - PADDING : 0;
   }
 
   /** Boutons de filtre de la ligne de titres : trois traits, ou un entonnoir
@@ -976,9 +851,9 @@ export class Grid {
       const x = this.x(c) + this.columns.sizeOf(c) - ARROW / 2 - 1;
       const y = this.y(range.r1) + h / 2;
       const side = Math.min(ARROW - 2, h - 4);
-      ctx.fillStyle = on ? COLORS.accent : COLORS.header;
+      ctx.fillStyle = on ? this.colors.accent : this.colors.header;
       ctx.fillRect(x - side / 2, y - side / 2, side, side);
-      ctx.fillStyle = on ? COLORS.page : COLORS.headerInk;
+      ctx.fillStyle = on ? this.colors.page : this.colors.headerInk;
       if (on) {
         ctx.beginPath();
         ctx.moveTo(x - 4.5, y - 4);
@@ -997,7 +872,7 @@ export class Grid {
   }
 
   /** Flèches des cellules à liste déroulante. */
-  private paintArrows(part: Range) {
+  protected override paintArrows(part: Range) {
     if (!this.lists.length) return;
     const { ctx } = this;
     const at = this.cursor;
@@ -1010,7 +885,7 @@ export class Grid {
         if (!this.hasArrow(r, c)) continue;
         const x = this.x(c) + this.columns.sizeOf(c) - ARROW / 2 - 1;
         const y = this.y(r) + h / 2;
-        ctx.strokeStyle = r === at.row && c === at.column ? COLORS.accent : "#9aa3ad";
+        ctx.strokeStyle = r === at.row && c === at.column ? this.colors.accent : "#9aa3ad";
         ctx.beginPath();
         ctx.moveTo(x - 3.5, y - 1.5);
         ctx.lineTo(x, y + 2);
@@ -1020,129 +895,6 @@ export class Grid {
     }
     ctx.lineCap = "butt";
     ctx.lineJoin = "miter";
-  }
-
-  private color(color: CellStyle["font"]["color"]) {
-    return color === undefined || color === null ? "" : this.book.resolveColor(color);
-  }
-
-  private lines(text: string, style: CellStyle, width: number): string[] {
-    const hard = text.split("\n");
-    if (!style.alignment?.wrap_text) return hard;
-    const out: string[] = [];
-    for (const part of hard) {
-      let line = "";
-      for (const word of part.match(/[^ ]* |[^ ]+$/g) ?? [""]) {
-        if (line && this.ctx.measureText((line + word).trimEnd()).width > width) {
-          out.push(line.trimEnd());
-          line = "";
-        }
-        line += word;
-        // Mot plus long que la cellule : coupé.
-        while (line.length > 1 && this.ctx.measureText(line.trimEnd()).width > width) {
-          let n = line.length - 1;
-          while (n > 1 && this.ctx.measureText(line.slice(0, n)).width > width) n--;
-          out.push(line.slice(0, n));
-          line = line.slice(n);
-        }
-      }
-      out.push(line);
-    }
-    return out;
-  }
-
-  private paintText(
-    text: string,
-    style: CellStyle,
-    type: number,
-    formatColor: string | undefined,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    spill?: (room: { before: number; after: number }) => { before: number; after: number },
-  ) {
-    const { ctx } = this;
-    ctx.font = fontOf(style);
-    const inner = w - 2 * PADDING;
-    const lines = this.lines(text, style, inner);
-    const widths = lines.map((line) => ctx.measureText(line).width);
-    const widest = Math.max(...widths);
-    let align = style.alignment?.horizontal ?? "general";
-    if (align === "general") align = type === CELL_NUMBER ? "right" : type === CELL_TEXT ? "left" : "center";
-
-    let clip = { before: 0, after: 0 };
-    if (widest > inner) {
-      if (type === CELL_NUMBER) {
-        // Un nombre coupé serait trompeur.
-        const hash = ctx.measureText("#").width;
-        lines.splice(0, lines.length, "#".repeat(Math.max(1, Math.floor(inner / hash))));
-        widths.splice(0, widths.length, lines[0].length * hash);
-      } else if (spill && !style.alignment?.wrap_text) {
-        const extra = widest - inner;
-        clip = spill(
-          align === "right"
-            ? { before: extra, after: 0 }
-            : align === "center"
-              ? { before: extra / 2, after: extra / 2 }
-              : { before: 0, after: extra },
-        );
-      }
-    }
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(x - clip.before, y, w + clip.before + clip.after - 1, h - 1);
-    ctx.clip();
-    // Efface le quadrillage sous un texte qui déborde.
-    if (clip.after || clip.before) {
-      ctx.fillStyle = COLORS.page;
-      const first = x - clip.before;
-      const end = align === "right" ? x : Math.min(x + w + clip.after, x + PADDING + widest + 2);
-      if (clip.after) ctx.fillRect(x + w - 1, y, Math.max(0, end - x - w + 1), h - 1);
-      if (clip.before) ctx.fillRect(first, y, clip.before, h - 1);
-    }
-    ctx.fillStyle = formatColor || this.color(style.font.color) || COLORS.ink;
-    ctx.textBaseline = "alphabetic";
-    const step = lineHeight(style);
-    const size = style.font.sz * POINT;
-    const total = lines.length * step;
-    const vertical = style.alignment?.vertical ?? "bottom";
-    let ty = vertical === "top" ? y + 3 : vertical === "center" ? y + (h - total) / 2 : y + h - total - 3;
-    lines.forEach((line, i) => {
-      const tw = widths[i];
-      const tx = align === "right" ? x + w - PADDING - tw : align === "center" ? x + (w - tw) / 2 : x + PADDING;
-      const base = ty + step / 2 + size * 0.35;
-      ctx.fillText(line, tx, base);
-      const thick = Math.max(1, size / 14);
-      if (style.font.u) ctx.fillRect(tx, base + size * 0.12, tw, thick);
-      if (style.font.strike) ctx.fillRect(tx, base - size * 0.28, tw, thick);
-      ty += step;
-    });
-    ctx.restore();
-  }
-
-  private paintBorder(border: CellStyle["border"], x: number, y: number, w: number, h: number) {
-    const { ctx } = this;
-    const side = (item: typeof border.top, x1: number, y1: number, x2: number, y2: number) => {
-      if (!item) return;
-      const wide = item.style === "thick" ? 3 : item.style.startsWith("medium") || item.style === "double" ? 2 : 1;
-      ctx.strokeStyle = this.color(item.color) || "#000000";
-      ctx.lineWidth = wide;
-      ctx.setLineDash(item.style === "dotted" ? [1, 2] : item.style.includes("dash") ? [4, 3] : []);
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    };
-    const l = x - 0.5;
-    const r = x + w - 0.5;
-    const t = y - 0.5;
-    const b = y + h - 0.5;
-    side(border.top, l, t, r, t);
-    side(border.bottom, l, b, r, b);
-    side(border.left, l, t, l, b);
-    side(border.right, r, t, r, b);
   }
 
   private outline(range: Range, color: string, width: number, dash: number[] = []) {
@@ -1167,12 +919,12 @@ export class Grid {
     if (JSON.stringify(s) !== JSON.stringify(active)) {
       // La cellule active reste claire au milieu de la plage.
       const a = this.rect(active);
-      ctx.fillStyle = COLORS.selection;
+      ctx.fillStyle = this.colors.selection;
       ctx.beginPath();
       ctx.rect(all.x, all.y, all.w, all.h);
       ctx.rect(a.x, a.y, a.w, a.h);
       ctx.fill("evenodd");
-      this.outline(s, COLORS.accent, 1);
+      this.outline(s, this.colors.accent, 1);
     }
     this.references.forEach((range, i) => {
       const color = REFERENCE_COLORS[i % REFERENCE_COLORS.length];
@@ -1183,12 +935,12 @@ export class Grid {
       ctx.globalAlpha = 1;
       this.outline(range, color, 1.5);
     });
-    if (this.copied?.sheet === this.sheet) this.outline(this.copied.range, COLORS.accent, 1.5, [5, 3]);
-    if (this.fill) this.outline(this.fill, COLORS.accent, 1, [3, 2]);
-    this.outline(active, COLORS.accent, 2);
-    ctx.fillStyle = COLORS.page;
+    if (this.copied?.sheet === this.sheet) this.outline(this.copied.range, this.colors.accent, 1.5, [5, 3]);
+    if (this.fill) this.outline(this.fill, this.colors.accent, 1, [3, 2]);
+    this.outline(active, this.colors.accent, 2);
+    ctx.fillStyle = this.colors.page;
     ctx.fillRect(all.x + all.w - 5, all.y + all.h - 5, 9, 9);
-    ctx.fillStyle = COLORS.accent;
+    ctx.fillStyle = this.colors.accent;
     ctx.fillRect(all.x + all.w - 4, all.y + all.h - 4, 7, 7);
   }
 
@@ -1200,12 +952,12 @@ export class Grid {
     const fullColumns = s.r1 === 1 && s.r2 === LAST_ROW;
     const fullRows = s.c1 === 1 && s.c2 === LAST_COLUMN;
     const cell = (label: string, x: number, y: number, w: number, h: number, on: boolean, full: boolean, kept = false) => {
-      ctx.fillStyle = full ? COLORS.headerFull : on ? COLORS.headerActive : COLORS.header;
+      ctx.fillStyle = full ? this.colors.headerFull : on ? this.colors.headerActive : this.colors.header;
       ctx.fillRect(x, y, w, h);
-      ctx.fillStyle = COLORS.line;
+      ctx.fillStyle = this.colors.line;
       ctx.fillRect(x + w - 1, y, 1, h);
       ctx.fillRect(x, y + h - 1, w, 1);
-      ctx.fillStyle = full ? COLORS.page : kept ? COLORS.kept : on ? COLORS.ink : COLORS.headerInk;
+      ctx.fillStyle = full ? this.colors.page : kept ? this.colors.kept : on ? this.colors.ink : this.colors.headerInk;
       ctx.font = `${on || full ? 500 : 400} 12px ${UI_FONT}`;
       ctx.fillText(label, x + w / 2, y + h / 2 + 0.5);
     };
@@ -1231,9 +983,9 @@ export class Grid {
     if (this.frozenColumns) strip(1, this.frozenColumns, true, headerW, fx);
     if (this.frozenRows) strip(1, this.frozenRows, false, HEADER_H, fy);
     ctx.textAlign = "left";
-    ctx.fillStyle = COLORS.header;
+    ctx.fillStyle = this.colors.header;
     ctx.fillRect(0, 0, headerW, HEADER_H);
-    ctx.fillStyle = COLORS.line;
+    ctx.fillStyle = this.colors.line;
     ctx.fillRect(headerW - 1, 0, 1, HEADER_H);
     ctx.fillRect(0, HEADER_H - 1, headerW, 1);
   }
@@ -1241,18 +993,6 @@ export class Grid {
 
 /** Repère d'une cellule dans un ensemble. */
 export const cellKey = (row: number, column: number) => row * 32768 + column;
-
-const UI_FONT = '-apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", sans-serif';
-
-/** Police d'une cellule, au format CSS. Lexend normal est affiché en Light. */
-export function fontOf(style: CellStyle, zoom = 1): string {
-  const { b, i, sz, name } = style.font;
-  const family = fontName(name);
-  const weight = b ? 600 : family === "Lexend" ? 300 : 400;
-  return `${i ? "italic " : ""}${weight} ${sz * POINT * zoom}px "${family.replace(/"/g, "")}", ${UI_FONT}`;
-}
-
-export const lineHeight = (style: CellStyle) => style.font.sz * POINT * 1.25;
 
 const union = (a: Range, b: Range): Range => ({
   r1: Math.min(a.r1, b.r1),

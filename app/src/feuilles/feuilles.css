@@ -736,3 +736,7 @@ body.guide-on #sheet-list,
   font-size: 13px;
   cursor: pointer;
 }
+
+.pdf-form select {
+  width: 100%;
+}

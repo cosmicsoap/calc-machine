@@ -21,9 +21,14 @@ ironcalc_base = "=0.10.0"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 roxmltree = "0.21"
 rusqlite = { version = "0.37", features = ["bundled", "blob"] }
+# Export PDF : écriture, polices de l'ordinateur, lecture d'une police.
+krilla = { version = "0.8", default-features = false, features = ["simple-text"] }
+fontdb = "0.24"
+ttf-parser = "0.25"
 cm-fichier = { path = "crates/cm-fichier" }
 cm-io-csv = { path = "crates/cm-io-csv" }
 cm-io-xlsx = { path = "crates/cm-io-xlsx" }
+cm-pdf = { path = "crates/cm-pdf" }
 
 # Sans informations de débogage, pour réduire la taille du binaire.
 [profile.release]

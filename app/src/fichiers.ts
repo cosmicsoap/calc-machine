@@ -84,3 +84,11 @@ export const askExport = async (name: string) =>
 
 export const askCsv = async (name: string) =>
   withExtension(await save({ defaultPath: `${name}.csv`, filters: [{ name: "Fichier CSV", extensions: ["csv"] }] }), "csv");
+
+export const askPdf = async (name: string) =>
+  withExtension(await save({ defaultPath: `${name}.pdf`, filters: [{ name: "Document PDF", extensions: ["pdf"] }] }), "pdf");
+
+/** Écrit des pages décrites par feuilles/impression.ts. */
+export const writePdf = (path: string, pages: object) =>
+  invoke<void>("exporter_pdf", new TextEncoder().encode(JSON.stringify(pages)), { headers: { chemin: encodeURIComponent(path) } });
+export const showPdf = (path: string) => invoke<void>("ouvrir_pdf", { chemin: path });

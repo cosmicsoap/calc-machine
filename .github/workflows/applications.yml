@@ -61,7 +61,7 @@ jobs:
       - run: npm ci
         working-directory: app
       - name: Tester les fichiers
-        run: cargo test --release -p cm-fichier -p cm-io-csv -p cm-io-xlsx
+        run: cargo test --release -p cm-fichier -p cm-io-csv -p cm-io-xlsx -p cm-pdf
       - name: Fabriquer l'application
         working-directory: app
         run: |

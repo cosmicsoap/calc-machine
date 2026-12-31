@@ -1,5 +1,8 @@
 ## 31 décembre 2026
 
+- **Export PDF** : **Fichier > Exporter en PDF…** (⌘P) met la feuille, la sélection ou tout le classeur en pages, avec les lignes figées répétées en haut.
+- Correction : **coller un tableau** venu d'un autre logiciel perdait la suite après une ligne vide ou plus courte. Les colonnes s'élargissent aussi quand un nombre collé ne tient pas.
+- **Fusionner** des cellules remplies demande maintenant quoi garder, au lieu d'afficher une erreur.
 - **Sauvegardes de sécurité** : une copie par jour de chaque classeur, dans Documents/Calc machine/Sauvegardes. **Fichier > Sauvegardes de sécurité…** les montre et en ouvre une.
 - **Fichiers CSV** : **Fichier > Ouvrir…** les lit, avec un aperçu, et **Fichier > Exporter la feuille en CSV…** en écrit.
 - **Rechercher et remplacer** (⌘F), dans la feuille ou dans tout le classeur, sans se soucier des accents.

@@ -16,7 +16,9 @@ import { askBackup } from "./feuilles/copies";
 import { askCsvExport, askCsvOptions } from "./feuilles/csv";
 import { filterPanel } from "./feuilles/filtre";
 import { Grid, type Hit } from "./feuilles/grille";
+import { layOut } from "./feuilles/impression";
 import { SheetPanel } from "./feuilles/panneau";
+import { askPdfOptions } from "./feuilles/pdf";
 import { Editor } from "./feuilles/saisie";
 import * as files from "./fichiers";
 import { group, step } from "./groupe";
@@ -26,6 +28,7 @@ import {
   LAST_ROW,
   changeDecimals,
   columnName,
+  evenRows,
   fontName,
   loadEngine,
   rangeName,
@@ -237,6 +240,28 @@ async function exportCsv() {
   if (!path) return;
   try {
     await files.writeCsv(path, book().toBytes(), sheet, choice.separator, choice.shown);
+  } catch (error) {
+    showError(error);
+  }
+}
+
+async function exportPdf() {
+  if (!editor.commit()) return;
+  const doc = docs.activeDoc();
+  const choice = await askPdfOptions(ask, book(), grid.sheet, grid.selection);
+  if (!choice) return;
+  try {
+    const pages = layOut(book(), doc.name, choice.jobs, choice.options);
+    if (!pages) return showError("Il n'y a rien à exporter : la feuille est vide.");
+    const path = await files.askPdf(doc.name);
+    if (!path) return;
+    await files.writePdf(path, pages);
+    const count = pages.pages.length;
+    const answer = await ask("PDF enregistré", `« ${files.baseName(path)}.pdf » contient ${count} page${count > 1 ? "s" : ""}.`, [
+      ["open", "Ouvrir le PDF"],
+      ["", "Fermer"],
+    ]);
+    if (answer === "open") await files.showPdf(path);
   } catch (error) {
     showError(error);
   }
@@ -460,10 +485,28 @@ const isMerged = () => {
   return !!grid.mergedAt(row, column);
 };
 
-function merge() {
+async function merge() {
   const s = grid.selection;
   if (isMerged()) grid.change(() => book().unmergeCells(area()));
-  else if (s.r1 !== s.r2 || s.c1 !== s.c2) grid.change(() => book().mergeCells(area()));
+  else if (s.r1 !== s.r2 || s.c1 !== s.c2) {
+    const { sheet } = grid;
+    // Le moteur refuse de fusionner deux cellules remplies.
+    const { texts } = book().getCellsBlock(sheet, s.r1, s.c1, s.c2 - s.c1 + 1, Math.min(s.r2 - s.r1 + 1, 5000));
+    const [kept, ...lost] = texts.filter((t) => t.text);
+    if (lost.length) {
+      const answer = await ask("Fusionner les cellules ?", `Seul le contenu de ${columnName(kept.column)}${kept.row} est gardé. Celui des autres cellules sera effacé.`, [
+        ["", "Annuler"],
+        ["ok", "Fusionner"],
+      ]);
+      if (!answer) return;
+    }
+    grid.change(() =>
+      group(book(), () => {
+        for (const t of lost) book().rangeClearContents(sheet, t.row, t.column, t.row, t.column);
+        book().mergeCells(toArea(sheet, s));
+      }),
+    );
+  }
   const { row, column } = grid.cursor;
   grid.select(row, column, s, false);
 }
@@ -801,7 +844,10 @@ function paste(text: string) {
       book().pasteFromClipboard(own.sheet, own.data.range, own.data.data, move);
       if (own.cut) clip = null;
     } else {
-      book().pasteCsvText({ ...area(selection), width: 1, height: 1 }, text.replace(/\r\n?/g, "\n").replace(/\n$/, ""));
+      group(book(), () => {
+        book().pasteCsvText({ ...area(selection), width: 1, height: 1 }, evenRows(text));
+        grid.widenNumbers(grid.selection);
+      });
     }
   });
 }
@@ -918,6 +964,7 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       { label: "Enregistrer", shortcut: "⌘S", action: () => void saveNow() },
       { label: "Enregistrer sous…", shortcut: "⇧⌘S", action: () => void saveAs() },
       { label: "Exporter en Excel (.xlsx)…", action: () => void exportExcel() },
+      { label: "Exporter en PDF…", shortcut: "⌘P", action: () => void exportPdf() },
       { label: "Exporter la feuille en CSV…", action: () => void exportCsv() },
       SEP,
       { label: "Sauvegardes de sécurité…", action: () => void openBackups() },
@@ -1017,7 +1064,7 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
         ],
       },
       { label: "Bordures", submenu: borderItems() },
-      { label: isMerged() ? "Séparer les cellules" : "Fusionner les cellules", action: merge },
+      { label: isMerged() ? "Séparer les cellules" : "Fusionner les cellules", action: () => void merge() },
       SEP,
       { label: "Retirer la couleur de remplissage", action: () => setStyle("fill.color", "") },
       { label: "Effacer la mise en forme", shortcut: "⌘\\", action: clearFormat },
@@ -1095,7 +1142,7 @@ const ACTIONS: Record<string, (button: HTMLElement) => void> = {
   italic: () => toggle("font.i"),
   underline: () => toggle("font.u"),
   borderMenu: (button) => popup(button, borderItems()),
-  merge,
+  merge: () => void merge(),
   alignLeft: () => align("left"),
   alignCenter: () => align("center"),
   alignRight: () => align("right"),
@@ -1155,7 +1202,9 @@ document.addEventListener("keydown", (e) => {
     ":": showShortcuts,
   };
   if (guide.shown) delete everywhere.s;
-  else everywhere.f = () => void (editor.commit() && finder.open());
+  // Sans quoi le navigateur imprimerait la fenêtre.
+  everywhere.p = () => (guide.shown ? undefined : void exportPdf());
+  if (!guide.shown) everywhere.f = () => void (editor.commit() && finder.open());
   const inGrid: Record<string, () => void> = {
     z: () => undo(e.shiftKey),
     y: () => undo(true),
