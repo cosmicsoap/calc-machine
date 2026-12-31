@@ -36,6 +36,7 @@ import {
   type View,
 } from "../tables";
 import { askColumn, askFilters, askName, askSorts, filterText, type Ask } from "./fenetres";
+import { drawMonth } from "./calendrier";
 import { askImport } from "./import";
 import { CellField, element, newSink, renderValue, type EditResult } from "./saisie";
 
@@ -84,6 +85,9 @@ export class TableView {
   private sink = newSink();
   private card: number | null = null;
   private cards = CARDS;
+  /** Mois montré par le calendrier, et jours dépliés. */
+  private month: Date | null = null;
+  private readonly unfolded = new Set<string>();
   private drawn = "";
 
   private readonly bar = element("div", "tv-bar");
@@ -96,6 +100,7 @@ export class TableView {
   private readonly head = element("div", "tv-head");
   private readonly rows = element("div", "tv-rows");
   private readonly gallery = element("div", "tv-gallery");
+  private readonly calendar = element("div", "cal");
   private readonly side = element("aside", "tv-card");
   private readonly foot = element("div", "tv-foot");
 
@@ -124,7 +129,7 @@ export class TableView {
     this.canvas.append(this.head, this.rows);
     this.renewSink();
     this.scroller.append(this.canvas);
-    this.body.append(this.scroller, this.gallery, this.side);
+    this.body.append(this.scroller, this.gallery, this.calendar, this.side);
     this.root.append(this.bar, this.body, this.foot);
     this.scroller.addEventListener("scroll", () => this.draw());
     new ResizeObserver(() => this.draw()).observe(this.scroller);
@@ -178,6 +183,7 @@ export class TableView {
       this.search.value = "";
       this.fresh.clear();
       this.card = null;
+      this.month = null;
       this.scroller.scrollTo(0, 0);
     }
     this.reload();
@@ -204,13 +210,16 @@ export class TableView {
     this.anchor = at >= 0 ? this.inside({ line: at + moved, column: this.anchor.column }) : this.cursor;
     if (this.card !== null && this.card > this.table.rows + 1) this.card = null;
     const gallery = this.view.kind === "fiches";
-    this.scroller.hidden = gallery;
+    const calendar = this.view.kind === "calendrier" && !!this.dateColumn;
+    this.scroller.hidden = gallery || calendar;
     this.gallery.hidden = !gallery;
+    this.calendar.hidden = !calendar;
     this.drawBar();
     this.drawHead();
     this.drawn = "";
     this.draw();
     if (gallery) this.drawGallery();
+    if (calendar) this.drawCalendar();
     this.drawCard();
     this.drawFoot(seen.size);
   }
@@ -243,6 +252,7 @@ export class TableView {
   focus() {
     if (this.field) this.field.edit.focus();
     else if (this.view.kind === "fiches") this.gallery.focus({ preventScroll: true });
+    else if (!this.calendar.hidden) this.calendar.focus({ preventScroll: true });
     else {
       // Une espace sélectionnée : la première touche la remplace, et le
       // navigateur accepte de copier.
@@ -677,15 +687,15 @@ export class TableView {
     return null;
   }
 
-  private addRow() {
+  private addRow(date?: string) {
     this.commit();
     const row = this.table!.rows + 2;
     this.fresh.add(row);
     // Une ligne sans valeur : écrire du vide suffit à la créer.
-    const column = this.table!.columns.find((c) => !c.formula) ?? this.table!.columns[0];
+    const column = date ? this.dateColumn : (this.table!.columns.find((c) => !c.formula) ?? this.table!.columns[0]);
     if (!column) return;
-    this.change(() => setCells(this.book, this.table!.sheet, [{ row, column: column.id, text: "" }]), row);
-    if (this.view.kind === "fiches" || this.card !== null) {
+    this.change(() => setCells(this.book, this.table!.sheet, [{ row, column: column.id, text: date ?? "" }]), row);
+    if (this.scroller.hidden || this.card !== null) {
       this.card = row;
       this.drawCard();
       this.side.querySelector<HTMLElement>(".tv-value[tabindex]")?.focus();
@@ -824,7 +834,7 @@ export class TableView {
 
   private newViewItems = (): MenuItem[] => {
     const add = async (kind: View["kind"]) => {
-      const name = await askName(this.host.ask, "Nouvelle vue", kind === "fiches" ? "Fiches" : `Vue ${this.table!.views.length + 1}`, "Créer");
+      const name = await askName(this.host.ask, "Nouvelle vue", kind === "fiches" ? "Fiches" : kind === "calendrier" ? "Calendrier" : `Vue ${this.table!.views.length + 1}`, "Créer");
       if (!name) return;
       const from = kind === this.view.kind ? undefined : this.view;
       let id = 0;
@@ -834,6 +844,7 @@ export class TableView {
     return [
       { label: "Tableau", action: () => void add("table") },
       { label: "Fiches", action: () => void add("fiches") },
+      { label: "Calendrier", disabled: !this.table!.columns.some((c) => c.type === "date"), action: () => void add("calendrier") },
     ];
   };
 
@@ -842,6 +853,8 @@ export class TableView {
     this.views.set(this.table!.id, id);
     this.fresh.clear();
     this.cards = CARDS;
+    this.month = null;
+    this.unfolded.clear();
     this.cursor = this.anchor = { line: 0, column: 0 };
     this.reload();
     this.focus();
@@ -1225,6 +1238,58 @@ export class TableView {
     this.drawn = "";
     this.draw();
     this.side.querySelector<HTMLElement>(".tv-value[tabindex]")?.focus();
+  }
+
+  /** Colonne qui place les lignes dans le calendrier. */
+  private get dateColumn(): Column | undefined {
+    const dates = this.table!.columns.filter((c) => c.type === "date");
+    return dates.find((c) => c.id === this.view.date) ?? dates[0];
+  }
+
+  private drawCalendar() {
+    const table = this.table!;
+    const now = new Date();
+    this.month ??= new Date(now.getFullYear(), now.getMonth(), 1);
+    this.calendar.tabIndex = -1;
+    drawMonth(
+      this.calendar,
+      {
+        book: this.book,
+        table,
+        column: this.dateColumn!,
+        tint: table.columns.find((c) => c.type === "choix" && c.id === this.view.group) ?? table.columns.find((c) => c.type === "choix"),
+        dates: table.columns.filter((c) => c.type === "date"),
+        // Les lignes d'un groupe replié restent dans le calendrier.
+        rows: [...new Set(this.lines.flatMap((l) => (l.kind === "row" ? [l.row] : l.kind === "group" ? l.rows : [])))],
+        month: this.month,
+        unfolded: this.unfolded,
+        open: this.card,
+      },
+      {
+        show: (month) => {
+          this.commit();
+          this.month = month;
+          this.unfolded.clear();
+          this.drawCalendar();
+        },
+        use: (column) => this.changeView({ date: column.id }),
+        openRow: (row) => {
+          this.openCard(row);
+          this.calendar.querySelector(".cal-item.open")?.classList.remove("open");
+          this.calendar.querySelector(`.cal-item[data-row="${row}"]`)?.classList.add("open");
+        },
+        add: (date) => this.addRow(date),
+        move: (row, date) => {
+          this.commit();
+          this.fresh.add(row);
+          this.change(() => setCells(this.book, table.sheet, [{ row, column: this.dateColumn!.id, text: date }]), row);
+        },
+        unfold: (date) => {
+          this.unfolded.add(date);
+          this.drawCalendar();
+        },
+      },
+    );
   }
 
   /** Vue en fiches : une carte par ligne. */

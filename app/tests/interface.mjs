@@ -1063,6 +1063,58 @@ await test("table : vues, filtre, tri, groupes et fiches", async (page, t) => {
   assert.equal(await page.locator(".tv-row.group").count(), 2);
 });
 
+await test("table : vue en calendrier, glisser et ajouter", async (page, t) => {
+  const { menu, k, type } = t;
+  const now = new Date();
+  const on = (d) => `${String(d).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
+  await type("A1", "Poste", "Dev", "Chef", "Pilote", "Mime", "Un", "Deux", "Trois", "Quatre");
+  await type("B1", "Statut", "Envoyé", "Refusé", "Envoyé", "Envoyé", "Refusé", "Envoyé", "Refusé", "Envoyé");
+  await type("C1", "Relance", on(5), on(12), on(12), "", on(20), on(20), on(20), on(20));
+  await type("D1", "Fin", on(8));
+  await menu("Données", "Créer une table avec ce tableau…");
+  await k.type("Suivi");
+  await k.press("Enter");
+  await page.waitForSelector("#table-view .tv-row");
+  await page.click(".tv-tab.add");
+  await page.locator(".menu-item", { hasText: "Calendrier" }).click();
+  await k.press("Enter");
+  await page.waitForSelector(".cal-grid");
+  const day = (d) => page.locator(`.cal-day[data-date="${on(d)}"]`);
+  const inDay = (d) => day(d).locator(".cal-item").allTextContents();
+  assert.deepEqual(await inDay(12), ["Chef", "Pilote"]);
+  assert.equal((await inDay(20)).length, 4);
+  assert.match(await page.textContent(".cal-undated"), /Sans date : 1/);
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/calendrier.png` });
+  // Glisser change la date, sans ouvrir la fiche.
+  const from = await day(5).locator(".cal-item").boundingBox();
+  const to = await day(13).boundingBox();
+  await page.mouse.move(from.x + 20, from.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 30, to.y + 60, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(80);
+  assert.deepEqual(await inDay(13), ["Dev"]);
+  assert.ok(await page.locator(".tv-card").isHidden());
+  // Un clic ouvre la fiche, le + ajoute une ligne à cette date.
+  await day(13).locator(".cal-item").click();
+  assert.equal(await page.textContent(".tv-card h2"), "Dev");
+  await day(14).hover();
+  await day(14).locator(".cal-add").click();
+  await k.type("Nouveau");
+  await k.press("Enter");
+  await page.waitForTimeout(80);
+  assert.deepEqual(await inDay(14), ["Nouveau"]);
+  // Autre colonne de date, puis mois suivant.
+  await page.selectOption(".cal-column", { label: "Fin" });
+  await page.waitForTimeout(80);
+  assert.deepEqual(await inDay(8), ["Dev"]);
+  await page.click(".cal-head [title='Mois suivant']");
+  assert.equal(await page.locator(".cal-grid .cal-item").count(), 0);
+  await page.locator(".tv-tab").first().click();
+  assert.ok(await page.locator(".cal-grid").isHidden());
+  assert.match(await page.locator(".tv-row").first().textContent(), new RegExp(on(13)));
+});
+
 await test("table : importer un fichier met à jour les lignes", async (page, t) => {
   await withTables(page, t);
   const { menu, k, saved } = t;

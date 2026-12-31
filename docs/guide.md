@@ -184,7 +184,8 @@ Dans une feuille, une colonne s'écrit avec le nom de sa table : `=SOMME(Facture
 ### Fiches et vues
 
 - **⇧ Entrée**, ou la flèche au début d'une ligne, ouvre sa **fiche** à droite.
-- Une **vue** garde ses filtres, ses tris, son regroupement et ses colonnes masquées, sans toucher aux données. Le **+** à côté de son nom en crée une autre, en tableau ou en fiches.
+- Une **vue** garde ses filtres, ses tris, son regroupement et ses colonnes masquées, sans toucher aux données. Le **+** à côté de son nom en crée une autre, en tableau, en fiches ou en calendrier.
+- Le **calendrier** place les lignes à leur date, un mois à la fois, avec la couleur de leur choix. Faites glisser une ligne pour changer sa date, cliquez dessus pour ouvrir sa fiche, et sur le **+** d'un jour pour en ajouter une.
 - **⌘F** cherche dans la table affichée.
 
 À l'export Excel, une table devient une feuille ordinaire, avec ses valeurs et ses formules.

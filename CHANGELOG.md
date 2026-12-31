@@ -1,5 +1,6 @@
 ## 31 décembre 2026
 
+- **Calendrier** : une table qui a une colonne de date peut s'afficher en calendrier, avec le **+** à côté du nom de ses vues. Faire glisser une ligne change sa date.
 - **Liens** : survolez une cellule qui a un lien pour l'ouvrir, le modifier ou le retirer. **Insertion > Lien…** (⌘K) en ajoute un, vers un site, une adresse de courriel ou une autre feuille. Dans une table, une adresse s'ouvre avec la flèche ↗.
 - **Couleurs automatiques** : **Format > Couleurs automatiques…** colore une ligne ou une cellule selon son contenu, par exemple les lignes « Écarté » en gris ou les dates passées en rouge. Il propose aussi des dégradés et des barres. Les règles des fichiers Excel sont reprises et modifiables.
 - **Cases à cocher** : **Insertion > Cases à cocher** en met dans les cellules sélectionnées. Un clic ou la barre d'espace les coche.

@@ -15,7 +15,7 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className
 }
 
 /** Pastille d'un choix. Sa couleur suit sa place dans la liste des choix. */
-function chip(column: Column, value: string) {
+export function chip(column: Column, value: string) {
   const el = element("span", "tv-chip", value);
   el.dataset.tint = String(Math.max(0, column.options?.indexOf(value) ?? 0) % 8);
   return el;
