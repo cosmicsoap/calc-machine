@@ -8,6 +8,7 @@ Le guide a son propre onglet en haut de la fenêtre. Pour revenir à votre class
 
 - Des **formules en français**, avec les noms de fonctions d'Excel : `=SOMME(A1:A9)`, `=SI(B2>10;"oui";"non")`.
 - Plusieurs **feuilles** par classeur, et plusieurs classeurs ouverts à la fois.
+- La **recherche**, le **tri** et les **filtres**.
 - Des **listes déroulantes**, des bordures, des couleurs, des formats de nombre et de date.
 - L'ouverture des fichiers **Excel (.xlsx)**, sans jamais modifier l'original, et l'export vers Excel.
 - L'enregistrement automatique, et des mises à jour automatiques.
@@ -51,11 +52,40 @@ Une formule commence par `=`. Les fonctions portent leur nom français et les ar
 
 Une cellule qui affiche `#####` contient un nombre trop large : élargissez la colonne.
 
+## Rechercher, trier, filtrer
+
+### Rechercher et remplacer
+
+**Édition > Rechercher et remplacer…** (⌘F) ouvre une barre au-dessus de la grille. Les résultats sont surlignés ; **Entrée** passe au suivant, **⇧ + Entrée** revient au précédent.
+
+- La recherche ignore les majuscules et les accents : « elodie » trouve « Élodie ». Cochez **Majuscules et accents** pour en tenir compte.
+- **Toutes les feuilles** cherche dans le classeur entier.
+- **Tout remplacer** s'annule en une fois. Les formules ne sont modifiées que si **Formules** est coché, et une valeur refusée par une liste déroulante est laissée telle quelle.
+- Les lignes masquées par un filtre sont laissées de côté.
+
+### Trier
+
+Placez-vous dans la colonne à trier, puis **Données > Trier de A à Z** ou **de Z à A**. Tout le tableau suit, et la ligne de titres reste en place si Calc machine la reconnaît.
+
+**Données > Trier la plage…** permet de choisir une deuxième colonne et de dire si la première ligne contient des titres. Un tableau s'arrête à la première ligne ou colonne vide.
+
+### Filtrer
+
+**Données > Filtre** (⇧⌘L) pose un bouton sur chaque titre du tableau. Cliquez dessus pour :
+
+- **cocher les valeurs** à garder, ou en chercher une ;
+- choisir une **condition** : contient, supérieur à, entre deux dates…
+- trier le tableau selon cette colonne.
+
+Les lignes écartées sont masquées, pas supprimées : le numéro des autres devient bleu. Supprimer, effacer ou mettre en forme ne touche que les lignes visibles.
+
+Après une modification, **Données > Appliquer de nouveau le filtre** met le résultat à jour. **Montrer toutes les lignes** garde les boutons ; **Filtre** les retire. Il y a un filtre par feuille.
+
 ## Listes déroulantes
 
 Une cellule à liste montre une petite flèche. Cliquez dessus pour choisir, ou tapez le début du mot : la liste se réduit pendant la frappe. **⌥ + ↓** (Alt + ↓) l'ouvre au clavier.
 
-Pour en créer une, sélectionnez les cellules puis **Insertion > Liste déroulante…** :
+Pour en créer une, sélectionnez les cellules puis **Données > Liste déroulante…** :
 
 - écrivez les choix, **un par ligne** ;
 - ou indiquez les cellules qui les contiennent, par exemple `Listes!A2:A20`. Un choix ajouté dans ces cellules apparaît alors partout ;
@@ -84,7 +114,7 @@ Calc machine **enregistre tout seul**, moins d'une seconde après chaque modific
 
 **Fichier > Ouvrir…** (⌘O) ouvre aussi les fichiers **.xlsx**. Vous travaillez toujours sur une **copie** : le fichier d'origine n'est jamais modifié.
 
-- Les valeurs, les formules, la mise en forme, les volets figés et les listes déroulantes sont repris.
+- Les valeurs, les formules, la mise en forme, les volets figés, les filtres et les listes déroulantes sont repris.
 - La police la plus utilisée du fichier est remplacée par Lexend ; les autres restent.
 - Les graphiques, les images, les commentaires, les tableaux croisés et les macros ne sont pas repris. Si le fichier en contient, Calc machine vous le dit à l'ouverture.
 

@@ -126,3 +126,23 @@ fn met_la_police_de_base() {
     assert_eq!(police(50, 9), "Lexend");
     assert_eq!(police(1, 1), "Georgia");
 }
+
+/// Un filtre par valeurs est repris et gardé à l'export ; un filtre par période,
+/// que le moteur ne connaît pas, est annoncé.
+#[test]
+fn reprend_les_filtres() {
+    let fichier = include_bytes!("fichiers/filtres.xlsx");
+    let import = cm_io_xlsx::importer(fichier, "filtres", "UTC").unwrap();
+    assert!(import.pertes.join(";").contains("filtre par période"));
+    let excel = cm_io_xlsx::exporter(&import.octets).unwrap();
+    let relu = cm_io_xlsx::importer(&excel, "relu", "UTC").unwrap();
+    assert!(relu.pertes.is_empty(), "{:?}", relu.pertes);
+    for octets in [import.octets, relu.octets] {
+        let m = Model::from_bytes(&octets, "fr").unwrap();
+        let filtre = m.get_auto_filter(0).unwrap().unwrap();
+        assert_eq!((filtre.range.as_str(), filtre.columns.len()), ("A1:C4", 1));
+        assert!(m.is_row_hidden(0, 3).unwrap());
+        assert!(m.get_auto_filter(1).unwrap().unwrap().columns.is_empty());
+        assert!(m.is_row_hidden(1, 3).unwrap());
+    }
+}

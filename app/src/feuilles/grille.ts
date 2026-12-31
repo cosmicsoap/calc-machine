@@ -18,6 +18,7 @@ import {
   type Workbook,
 } from "../moteur";
 import { listAt, readLists, type List } from "../listes";
+import { readFilter, type SheetFilter } from "../tri";
 import { Axis } from "./axe";
 
 const HEADER_H = 24;
@@ -37,6 +38,8 @@ const LIGHT = {
   grid: "#e0e3e7",
   header: "#eceff2",
   headerInk: "#525b66",
+  /** Numéros des lignes gardées par un filtre. */
+  kept: "#1155cc",
   headerActive: "#d6dfe8",
   headerFull: "#465a70",
   line: "#cfd5dc",
@@ -66,7 +69,7 @@ let COLORS = LIGHT;
 export const REFERENCE_COLORS = ["#1155cc", "#c0392b", "#7b3fa0", "#1e7d46", "#b45f06", "#0b7285"];
 
 type Zone =
-  | { kind: "corner" | "handle" | "cell" | "list" }
+  | { kind: "corner" | "handle" | "cell" | "list" | "filter" }
   | { kind: "column" | "row" }
   | { kind: "columnEdge" | "rowEdge"; index: number };
 
@@ -80,6 +83,8 @@ export interface GridEvents {
   onEdit: () => void;
   /** Clic sur la flèche d'une liste déroulante. */
   onList: () => void;
+  /** Clic sur le bouton de filtre d'un titre de colonne. */
+  onFilter: (column: number) => void;
   onMenu: (event: MouseEvent, hit: Hit) => void;
   /** Vrai si le clic sert à citer une plage dans la formule en cours. */
   onPoint: (range: Range, done: boolean) => boolean;
@@ -96,6 +101,9 @@ export class Grid {
   private columns!: Axis;
   private merged: MergedCell[] = [];
   private lists: List[] = [];
+  filter: SheetFilter | null = null;
+  /** Résultats de la recherche dans cette feuille, surlignés. Clés de `cellKey`. */
+  found = new Set<number>();
   private frozenRows = 0;
   private frozenColumns = 0;
   private lastRow = 200;
@@ -190,6 +198,7 @@ export class Grid {
     this.columns = new Axis(this.book.getColumnSizes(sheet), LAST_COLUMN);
     this.merged = this.book.getMergedCells(sheet);
     this.lists = readLists(this.book, sheet);
+    this.filter = readFilter(this.book, sheet);
     this.frozenRows = this.book.getFrozenRowsCount(sheet);
     this.frozenColumns = this.book.getFrozenColumnsCount(sheet);
     this.resizeSpacer();
@@ -275,6 +284,12 @@ export class Grid {
     );
   }
 
+  /** Vrai si la cellule est un titre de colonne filtrable. */
+  hasFilter(row: number, column: number) {
+    const r = this.filter?.range;
+    return !!r && row === r.r1 && column >= r.c1 && column <= r.c2 && this.columns.sizeOf(column) >= ARROW + 4;
+  }
+
   /** Rectangle d'une cellule à l'écran, en pixels CSS, pour l'éditeur. */
   cellBox(row: number, column: number) {
     const m = this.mergedAt(row, column);
@@ -340,6 +355,7 @@ export class Grid {
       return { kind: "handle", ...at };
     }
     const edge = this.x(column) + this.columns.sizeOf(column);
+    if (edge - px < ARROW && this.hasFilter(row, column)) return { kind: "filter", ...at };
     if (edge - px < ARROW && this.hasArrow(row, column)) return { kind: "list", ...at };
     return { kind: "cell", ...at };
   }
@@ -407,6 +423,27 @@ export class Grid {
     while (i >= 1 && i <= axis.count && axis.sizeOf(i) === 0) i += Math.sign(by);
     return i >= 1 && i <= axis.count ? i : from;
   }
+
+  /** Suites de lignes visibles entre deux lignes. */
+  visibleRows(first: number, last: number): [number, number][] {
+    const runs: [number, number][] = [];
+    // Au-delà des lignes connues, rien n'est masqué.
+    const end = Math.min(last, Math.max(first, this.lastRow));
+    for (let row = first; row <= end; row++) {
+      if (this.rows.sizeOf(row) === 0) continue;
+      const run = runs.at(-1);
+      if (run && run[1] === row - 1) run[1] = row;
+      else runs.push([row, row]);
+    }
+    const run = runs.at(-1);
+    if (last > end && run) run[1] === end ? (run[1] = last) : runs.push([end + 1, last]);
+    return runs;
+  }
+
+  openFilter = (column: number) => this.events.onFilter(column);
+
+  /** Ligne visible suivante. */
+  nextRow = (row: number) => this.step(this.rows, row, 1);
 
   move(dRow: number, dColumn: number, extend = false) {
     const { row, column } = this.cursor;
@@ -493,7 +530,7 @@ export class Grid {
       if (e.buttons) return;
       const { kind } = this.hit(e.clientX, e.clientY);
       s.style.cursor =
-        kind === "columnEdge" ? "col-resize" : kind === "rowEdge" ? "row-resize" : kind === "handle" ? "crosshair" : kind === "list" ? "pointer" : "cell";
+        kind === "columnEdge" ? "col-resize" : kind === "rowEdge" ? "row-resize" : kind === "handle" ? "crosshair" : kind === "list" || kind === "filter" ? "pointer" : "cell";
     });
     s.addEventListener("mousedown", (e) => {
       if (e.button !== 0 || inScrollbar(e)) return;
@@ -506,6 +543,10 @@ export class Grid {
         const { row, column } = this.cursor;
         if (row !== hit.row || column !== hit.column) this.select(hit.row, hit.column, undefined, false);
         this.events.onList();
+      } else if (hit.kind === "filter" && !e.shiftKey && !this.events.onPoint(this.rangeOf(hit), true)) {
+        this.select(hit.row, hit.column, undefined, false);
+        // Au relâchement : l'appui fermerait aussitôt la fenêtre du filtre.
+        this.drag(() => {}, () => this.events.onFilter(hit.column));
       } else this.dragSelection(e, hit);
     });
     s.addEventListener("dblclick", (e) => {
@@ -578,7 +619,7 @@ export class Grid {
     if (extend) {
       const { row, column } = this.cursor;
       this.select(row, column, union(this.rangeOf({ ...hit, row, column }), range), false);
-    } else this.select(range.r1, range.c1, hit.kind === "cell" || hit.kind === "list" ? undefined : range, false);
+    } else this.select(range.r1, range.c1, hit.kind === "cell" || hit.kind === "list" || hit.kind === "filter" ? undefined : range, false);
   }
 
   private dragSelection(event: MouseEvent, first: Hit) {
@@ -684,11 +725,12 @@ export class Grid {
     );
   }
 
-  /** Modifie le classeur, puis relit et redessine la feuille. */
-  change(action: () => void) {
+  /** Modifie le classeur, puis relit et redessine la feuille. `changed` : faux
+      si l'action n'a finalement rien modifié. */
+  change(action: () => void, changed = () => true) {
     try {
       action();
-      this.events.onChange();
+      if (changed()) this.events.onChange();
     } catch (error) {
       this.events.onError(error);
     }
@@ -859,6 +901,16 @@ export class Grid {
       ctx.fillRect(x - 1, this.y(run.row) - 1, this.x(end) + this.columns.sizeOf(end) - x + 1, this.rows.sizeOf(run.row) + 1);
     }
 
+    if (this.found.size) {
+      ctx.fillStyle = "#ffe08a";
+      for (let r = part.r1; r <= part.r2; r++) {
+        for (let c = part.c1; c <= part.c2; c++) {
+          if (!this.found.has(cellKey(r, c))) continue;
+          ctx.fillRect(this.x(c), this.y(r), this.columns.sizeOf(c) - 1, this.rows.sizeOf(r) - 1);
+        }
+      }
+    }
+
     const filled = new Set(block.texts.filter((c) => c.text).map((c) => c.row * 32768 + c.column));
     for (const cell of block.texts) {
       if (!cell.text || this.mergedAt(cell.row, cell.column)) continue;
@@ -867,7 +919,8 @@ export class Grid {
       if (!h || !w) continue;
       const style = styleOf(cell.row, cell.column);
       // La flèche prend sa place à droite ; un nombre garde toute la largeur.
-      const arrow = cell.cell_type !== CELL_NUMBER && this.hasArrow(cell.row, cell.column) ? ARROW - PADDING : 0;
+      const arrow =
+        this.hasFilter(cell.row, cell.column) || (cell.cell_type !== CELL_NUMBER && this.hasArrow(cell.row, cell.column)) ? ARROW - PADDING : 0;
       const free = (column: number) =>
         column >= 1 && !filled.has(cell.row * 32768 + column) && !this.mergedAt(cell.row, column);
       this.paintText(cell.text, style, cell.cell_type, cell.color, this.x(cell.column), this.y(cell.row), w - arrow, h, arrow ? undefined : (room) => {
@@ -903,8 +956,44 @@ export class Grid {
       this.paintBorder(style.border, x, y, w, h);
     }
 
+    this.paintFilters(part);
     this.paintSelection();
     ctx.restore();
+  }
+
+  /** Boutons de filtre de la ligne de titres : trois traits, ou un entonnoir
+      plein quand la colonne est filtrée. */
+  private paintFilters(part: Range) {
+    if (!this.filter) return;
+    const { ctx } = this;
+    const { range, columns } = this.filter;
+    if (range.r1 < part.r1 || range.r1 > part.r2) return;
+    const h = this.rows.sizeOf(range.r1);
+    if (h < 10) return;
+    for (let c = Math.max(part.c1, range.c1); c <= Math.min(part.c2, range.c2); c++) {
+      if (!this.hasFilter(range.r1, c)) continue;
+      const on = columns.has(c);
+      const x = this.x(c) + this.columns.sizeOf(c) - ARROW / 2 - 1;
+      const y = this.y(range.r1) + h / 2;
+      const side = Math.min(ARROW - 2, h - 4);
+      ctx.fillStyle = on ? COLORS.accent : COLORS.header;
+      ctx.fillRect(x - side / 2, y - side / 2, side, side);
+      ctx.fillStyle = on ? COLORS.page : COLORS.headerInk;
+      if (on) {
+        ctx.beginPath();
+        ctx.moveTo(x - 4.5, y - 4);
+        ctx.lineTo(x + 4.5, y - 4);
+        ctx.lineTo(x + 1.2, y);
+        ctx.lineTo(x + 1.2, y + 4);
+        ctx.lineTo(x - 1.2, y + 4);
+        ctx.lineTo(x - 1.2, y);
+        ctx.fill();
+      } else {
+        ctx.fillRect(x - 4.5, y - 3.5, 9, 1.3);
+        ctx.fillRect(x - 3, y - 0.6, 6, 1.3);
+        ctx.fillRect(x - 1.5, y + 2.3, 3, 1.3);
+      }
+    }
   }
 
   /** Flèches des cellules à liste déroulante. */
@@ -943,7 +1032,7 @@ export class Grid {
     const out: string[] = [];
     for (const part of hard) {
       let line = "";
-      for (const word of part.split(/(?<= )/)) {
+      for (const word of part.match(/[^ ]* |[^ ]+$/g) ?? [""]) {
         if (line && this.ctx.measureText((line + word).trimEnd()).width > width) {
           out.push(line.trimEnd());
           line = "";
@@ -1110,13 +1199,13 @@ export class Grid {
     ctx.textAlign = "center";
     const fullColumns = s.r1 === 1 && s.r2 === LAST_ROW;
     const fullRows = s.c1 === 1 && s.c2 === LAST_COLUMN;
-    const cell = (label: string, x: number, y: number, w: number, h: number, on: boolean, full: boolean) => {
+    const cell = (label: string, x: number, y: number, w: number, h: number, on: boolean, full: boolean, kept = false) => {
       ctx.fillStyle = full ? COLORS.headerFull : on ? COLORS.headerActive : COLORS.header;
       ctx.fillRect(x, y, w, h);
       ctx.fillStyle = COLORS.line;
       ctx.fillRect(x + w - 1, y, 1, h);
       ctx.fillRect(x, y + h - 1, w, 1);
-      ctx.fillStyle = full ? COLORS.page : on ? COLORS.ink : COLORS.headerInk;
+      ctx.fillStyle = full ? COLORS.page : kept ? COLORS.kept : on ? COLORS.ink : COLORS.headerInk;
       ctx.font = `${on || full ? 500 : 400} 12px ${UI_FONT}`;
       ctx.fillText(label, x + w / 2, y + h / 2 + 0.5);
     };
@@ -1130,7 +1219,10 @@ export class Grid {
         const size = (columns ? this.columns : this.rows).sizeOf(i);
         if (!size) continue;
         if (columns) cell(columnName(i), this.x(i), 0, size, HEADER_H, i >= s.c1 && i <= s.c2, fullColumns && i >= s.c1 && i <= s.c2);
-        else cell(String(i), 0, this.y(i), headerW, size, i >= s.r1 && i <= s.r2, fullRows && i >= s.r1 && i <= s.r2);
+        else {
+          const kept = !!this.filter?.columns.size && i > this.filter.range.r1 && i <= this.filter.range.r2;
+          cell(String(i), 0, this.y(i), headerW, size, i >= s.r1 && i <= s.r2, fullRows && i >= s.r1 && i <= s.r2, kept);
+        }
       }
       ctx.restore();
     };
@@ -1146,6 +1238,9 @@ export class Grid {
     ctx.fillRect(0, HEADER_H - 1, headerW, 1);
   }
 }
+
+/** Repère d'une cellule dans un ensemble. */
+export const cellKey = (row: number, column: number) => row * 32768 + column;
 
 const UI_FONT = '-apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", sans-serif';
 

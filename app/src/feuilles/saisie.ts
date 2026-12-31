@@ -136,7 +136,10 @@ export class Editor {
   toggleList() {
     if (this.menu.open) return this.menu.close();
     const found = this.choices();
-    if (!found) return;
+    if (!found) {
+      if (this.grid.hasFilter(this.row, this.column)) this.grid.openFilter(this.column);
+      return;
+    }
     this.focus();
     this.menu.show(found.all, this.book().getFormattedCellValue(this.grid.sheet, this.row, this.column));
     this.place();
@@ -316,7 +319,7 @@ export class Editor {
       } else {
         const back = this.tabColumn;
         this.tabColumn = null;
-        if (back !== null && !e.shiftKey) this.grid.select(this.grid.cursor.row + 1, back);
+        if (back !== null && !e.shiftKey) this.grid.select(this.grid.nextRow(this.grid.cursor.row), back);
         else this.grid.move(e.shiftKey ? -1 : 1, 0);
       }
       return;

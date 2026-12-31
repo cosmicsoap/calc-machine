@@ -75,6 +75,8 @@
         <button data-action="wrap" data-icon="wrap" title="Retour à la ligne dans la cellule"></button>
         <span class="sep"></span>
         <button data-action="sum" data-icon="sum" title="Somme"></button>
+        <button data-action="filter" data-icon="filter" title="Filtre (⇧⌘L)"></button>
+        <button data-action="find" data-icon="search" title="Rechercher et remplacer (⌘F)"></button>
         <button data-action="clearFormat" data-icon="clearFormat" title="Effacer la mise en forme (⌘\)"></button>
       </div>
       <div class="formula-row">
@@ -102,6 +104,22 @@
       <button class="panel-show" id="panel-show" data-icon="panel" title="Afficher les feuilles (⇧⌘O)" hidden></button>
       <main class="grid-frame">
         <div class="grid" id="grid"></div>
+        <div class="find-bar" id="find-bar" role="search" aria-label="Rechercher et remplacer" hidden>
+          <input type="text" id="find-input" placeholder="Rechercher" aria-label="Rechercher" autocomplete="off" spellcheck="false" />
+          <span id="find-count" role="status"></span>
+          <button type="button" data-find="prev" title="Précédent (⇧Entrée)">↑</button>
+          <button type="button" data-find="next" title="Suivant (Entrée)">↓</button>
+          <button type="button" data-find="close" data-icon="close" title="Fermer (Échap)"></button>
+          <input type="text" id="replace-input" placeholder="Remplacer par" aria-label="Remplacer par" autocomplete="off" spellcheck="false" />
+          <button type="button" data-find="replace">Remplacer</button>
+          <button type="button" data-find="replaceAll">Tout remplacer</button>
+          <div class="find-options">
+            <label><input type="checkbox" id="find-exact" /> Majuscules et accents</label>
+            <label><input type="checkbox" id="find-whole" /> Cellule entière</label>
+            <label><input type="checkbox" id="find-formulas" /> Formules</label>
+            <label><input type="checkbox" id="find-all" /> Toutes les feuilles</label>
+          </div>
+        </div>
         <div class="guide-page" id="guide-page" tabindex="-1" hidden></div>
       </main>
     </div>

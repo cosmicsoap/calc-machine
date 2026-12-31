@@ -139,6 +139,7 @@ fn pertes(contenu: &[u8]) -> Result<Vec<String>, Erreur> {
         liste.push("les macros".into());
     }
     let mut protection = false;
+    let mut filtre = false;
     for nom in noms.iter().filter(|n| n.starts_with("xl/worksheets/sheet")) {
         let mut texte = Vec::new();
         archive
@@ -148,6 +149,12 @@ fn pertes(contenu: &[u8]) -> Result<Vec<String>, Erreur> {
             .map_err(|e| Erreur::Lecture(e.to_string()))?;
         let texte = String::from_utf8_lossy(&texte);
         protection |= texte.contains("<sheetProtection");
+        filtre |= ["<dateGroupItem", "<colorFilter", "<iconFilter"]
+            .iter()
+            .any(|f| texte.contains(f));
+    }
+    if filtre {
+        liste.push("un filtre par période, par couleur ou par icône (ses lignes masquées le restent : Données > Montrer toutes les lignes)".into());
     }
     if protection {
         liste.push("la protection des feuilles".into());

@@ -2,8 +2,7 @@
 // cellule : la saisie filtre, les flèches choisissent, Entrée valide.
 
 import type { Choice } from "../listes";
-
-const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+import { fold } from "../recherche";
 
 export class ChoiceMenu {
   private readonly el = document.createElement("div");

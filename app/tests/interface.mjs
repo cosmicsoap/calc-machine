@@ -394,6 +394,136 @@ await test("liste déroulante : plage d'une autre feuille, lignes insérées", a
   }
 });
 
+const TABLE = [["Nom", "Ville", "Montant"], ["Zoé", "Paris", "30"], ["Élodie", "Lyon", "10"], ["eric", "Paris", "20"], ["Ali", "Nantes", "5"]];
+const fill = async (page, k, go, rows = TABLE) => {
+  await go("A1");
+  await page.evaluate((t) => navigator.clipboard.writeText(t), rows.map((r) => r.join("\t")).join("\n"));
+  await k.press("Control+v");
+};
+/** Bouton de filtre d'une colonne, en première ligne. */
+const filterButton = async (page, column) => {
+  const box = await page.locator("#grid").boundingBox();
+  await page.mouse.click(box.x + 46 + column * 90 - 9, box.y + 24 + 12);
+  await page.waitForSelector(".filter-panel");
+};
+const lines = async (page, k, go, range) => {
+  await go(range);
+  await k.press("Control+c");
+  return (await page.evaluate(() => navigator.clipboard.readText())).split("\n").map((l) => l.trimEnd().replace(/\t/g, "|"));
+};
+
+await test("tri : accents, titres gardés, une seule annulation", async (page, { k, go, menu, content }) => {
+  await fill(page, k, go);
+  await go("D2");
+  await k.type("=C2*2");
+  await k.press("Enter");
+  await go("A3");
+  await menu("Données", "Trier de A à Z");
+  assert.deepEqual(await lines(page, k, go, "A1:C5"), ["Nom|Ville|Montant", "Ali|Nantes|5", "Élodie|Lyon|10", "eric|Paris|20", "Zoé|Paris|30"]);
+  assert.equal(await content("D5"), "=C5*2");
+  await k.press("Control+z");
+  assert.deepEqual((await lines(page, k, go, "A2:A5")), ["Zoé", "Élodie", "eric", "Ali"]);
+  assert.equal(await content("D2"), "=C2*2");
+  await k.press("Control+y");
+  assert.equal((await lines(page, k, go, "A2:A5"))[0], "Ali");
+  // Deux critères.
+  await go("A3");
+  await menu("Données", "Trier la plage…");
+  assert.equal(await page.isChecked("#sort-header"), true);
+  await page.selectOption("#sort-column-0", { label: "Ville" });
+  await page.selectOption("#sort-column-1", { label: "Montant" });
+  await page.selectOption("#sort-order-1", "down");
+  await page.click("#message button.primary");
+  await page.waitForTimeout(100);
+  assert.deepEqual(await lines(page, k, go, "A2:C5"), ["Élodie|Lyon|10", "Ali|Nantes|5", "Zoé|Paris|30", "eric|Paris|20"]);
+});
+
+await test("filtre : valeurs, condition, lignes masquées protégées", async (page, { k, go, menu, shown }) => {
+  await fill(page, k, go);
+  await go("B2");
+  await k.press("Control+Shift+l");
+  await filterButton(page, 2);
+  assert.deepEqual(await page.locator(".filter-list label").allTextContents(), ["Lyon", "Nantes", "Paris"]);
+  await page.fill(".filter-search", "par");
+  await k.press("Enter");
+  assert.deepEqual(await lines(page, k, go, "A1:A5"), ["Nom", "Zoé", "eric"]);
+  // Le filtre d'une autre colonne ne propose que ce qui reste.
+  await filterButton(page, 1);
+  assert.deepEqual(await page.locator(".filter-list label").allTextContents(), ["eric", "Zoé"]);
+  await page.selectOption(".filter-panel select", "contains");
+  await page.fill(".filter-operands input >> nth=0", "É");
+  await k.press("Escape");
+  // Supprimer les lignes visibles laisse les masquées.
+  await go("A2:A4");
+  await menu("Édition", "Supprimer les lignes");
+  await menu("Données", "Montrer toutes les lignes");
+  assert.deepEqual(await lines(page, k, go, "A1:A5"), ["Nom", "Élodie", "Ali"]);
+  await go("A1");
+  await k.press("Control+z");
+  await k.press("Control+z");
+  assert.deepEqual(await lines(page, k, go, "A1:A5"), ["Nom", "Zoé", "eric"]);
+  await menu("Données", "Montrer toutes les lignes");
+  await filterButton(page, 3);
+  await page.selectOption(".filter-panel select", "atLeast");
+  await page.click(".filter-panel .primary");
+  assert.match(await page.textContent(".filter-error"), /valeur/);
+  await page.fill(".filter-operands input >> nth=0", "20");
+  await page.click(".filter-panel .primary");
+  assert.deepEqual(await lines(page, k, go, "A1:A5"), ["Nom", "Zoé", "eric"]);
+  await filterButton(page, 3);
+  assert.equal(await page.inputValue(".filter-panel select"), "atLeast");
+  assert.equal(await page.inputValue(".filter-operands input >> nth=0"), "20");
+  await page.locator(".filter-panel [data-sort=up]").click();
+  assert.deepEqual(await lines(page, k, go, "A1:A5"), ["Nom", "eric", "Zoé"]);
+  // Une ligne ajoutée sous le tableau entre dans le filtre.
+  await go("A6");
+  await k.type("Bob");
+  await k.press("Tab");
+  await k.press("Tab");
+  await k.type("1");
+  await k.press("Enter");
+  await menu("Données", "Appliquer de nouveau le filtre");
+  assert.deepEqual(await lines(page, k, go, "A1:A7"), ["Nom", "eric", "Zoé"]);
+  await menu("Données", "Filtre");
+  assert.equal(await shown("A6"), "Bob");
+});
+
+await test("rechercher et remplacer", async (page, { k, go, menu, shown, content, type }) => {
+  await fill(page, k, go);
+  await type("E1", '=A3&" paris"');
+  await go("A1");
+  await k.press("Control+f");
+  await page.fill("#find-input", "elo");
+  assert.equal(await page.textContent("#find-count"), "1 sur 2");
+  assert.equal(await page.inputValue("#name-box"), "E1");
+  await k.press("Enter");
+  assert.equal(await page.inputValue("#name-box"), "A3");
+  await page.check("#find-exact");
+  assert.equal(await page.textContent("#find-count"), "Aucun résultat");
+  await page.uncheck("#find-exact");
+  await page.fill("#find-input", "paris");
+  await page.fill("#replace-input", "Brest");
+  await page.locator("[data-find=replaceAll]").click();
+  assert.match(await page.textContent("#find-count"), /^2 cellules modifiées, 1 laissée/);
+  assert.equal(await content("E1"), '=A3&" paris"');
+  assert.deepEqual(await lines(page, k, go, "B2:B5"), ["Brest", "Lyon", "Brest", "Nantes"]);
+  await k.press("Escape");
+  await k.press("Escape");
+  assert.equal(await page.isVisible("#find-bar"), false);
+  await k.press("Control+z");
+  assert.deepEqual(await lines(page, k, go, "B2:B5"), ["Paris", "Lyon", "Paris", "Nantes"]);
+  // Dans une autre feuille.
+  await page.click("#sheet-add");
+  await go("C3");
+  await k.press("Control+f");
+  await page.fill("#find-input", "nantes");
+  assert.equal(await page.textContent("#find-count"), "Aucun résultat");
+  await page.check("#find-all");
+  assert.equal(await page.inputValue("#name-box"), "B5");
+  await k.press("Escape");
+  assert.equal(await shown("B5"), "Nantes");
+});
+
 await test("aide : guide dans son onglet, raccourcis, à propos", async (page, { type, k, shown, go }) => {
   const help = async (label) => {
     await page.locator(".menubar-item", { hasText: "Aide" }).click();

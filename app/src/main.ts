@@ -11,10 +11,13 @@ import { isMac, localizeShortcutTitles } from "./commun/platform";
 import { THEME_LABELS, initTheme, keepPageLight, setKeepPageLight, setTheme, themeChoice } from "./commun/theme";
 import { checkForUpdates } from "./commun/updates";
 import * as docs from "./documents";
+import { FindBar } from "./feuilles/chercher";
+import { filterPanel } from "./feuilles/filtre";
 import { Grid, type Hit } from "./feuilles/grille";
 import { SheetPanel } from "./feuilles/panneau";
 import { Editor } from "./feuilles/saisie";
 import * as files from "./fichiers";
+import { group, step } from "./groupe";
 import { choices, forgetDeleted, parseSource, removeLists, setList, sourceName, sourceOf, type Source } from "./listes";
 import {
   LAST_COLUMN,
@@ -27,6 +30,7 @@ import {
   toArea,
   type Range,
 } from "./moteur";
+import { columnTitle, grownRange, guessHeader, readFilter, regionAround, sortRange, tableRange, writeFilter, type SortKey } from "./tri";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -53,9 +57,11 @@ const grid: Grid = new Grid($("grid"), {
     docs.changed();
     editor.update();
     updateToolbar();
+    finder.update();
   },
   onEdit: () => editor.open(),
   onList: () => editor.toggleList(),
+  onFilter: (column) => openFilter(column),
   onMenu: (event, hit) => gridMenu(event, hit),
   onPoint: (range, done) => editor.point(range, done),
   onScroll: () => editor.place(),
@@ -77,12 +83,22 @@ const panel = new SheetPanel($("sheet-list"), {
     ])) === "yes",
 });
 
+const finder: FindBar = new FindBar(grid, book, {
+  show: (sheet) => {
+    book().setSelectedSheet(sheet);
+    refresh();
+  },
+  leave: () => editor.commit(),
+  toGrid: () => editor.focus(),
+});
+
 /** Affiche le classeur et la feuille ouverts. */
 function refresh() {
   grid.show(book(), docs.activeDoc().zoom);
   panel.render();
   editor.update();
   updateToolbar();
+  finder.update();
 }
 
 $("grid").addEventListener("mouseup", () => editor.focus());
@@ -464,6 +480,7 @@ function updateToolbar() {
     alignRight: horizontal === "right",
     wrap: !!style.alignment?.wrap_text,
     merge: isMerged(),
+    filter: !!grid.filter,
   };
   for (const [action, on] of Object.entries(states)) {
     const button = document.querySelector<HTMLElement>(`#toolbar [data-action="${action}"]`)!;
@@ -523,6 +540,19 @@ async function showGuideIfNew() {
 function rowsAction(kind: "insertBefore" | "insertAfter" | "delete" | "hide" | "show") {
   const s = grid.selection;
   const n = s.r2 - s.r1 + 1;
+  // Lignes masquées par un filtre au milieu de la sélection : elles restent.
+  const runs = kind === "delete" ? grid.visibleRows(s.r1, s.r2) : [];
+  if (runs.length > 1) {
+    grid.change(() =>
+      group(book(), () => {
+        for (const [r1, r2] of runs.reverse()) {
+          forgetDeleted(book(), grid.sheet, { r1, r2, c1: 1, c2: LAST_COLUMN });
+          book().deleteRows(grid.sheet, r1, r2 - r1 + 1);
+        }
+      }),
+    );
+    return;
+  }
   grid.change(() => {
     if (kind === "delete") forgetDeleted(book(), grid.sheet, { r1: s.r1, r2: s.r2, c1: 1, c2: LAST_COLUMN });
     if (kind === "insertBefore") book().insertRows(grid.sheet, s.r1, n);
@@ -580,6 +610,115 @@ async function editList() {
     return;
   }
   grid.change(() => setList(book(), sheet, selection, source, strict.checked));
+}
+
+// --- Tri et filtre --------------------------------------------------------------------------------
+
+/** Plage à trier : celle du filtre si la cellule active y est, sinon la
+    sélection ou le tableau autour. */
+function sortTarget(): { range: Range; header: boolean } {
+  const { row, column } = grid.cursor;
+  const s = grid.selection;
+  const f = grid.filter;
+  if (f) {
+    const range = grownRange(book(), grid.sheet, f);
+    const one = (s.r1 === s.r2 && s.c1 === s.c2) || s.r2 === LAST_ROW;
+    if (one && row >= range.r1 && row <= range.r2 && column >= range.c1 && column <= range.c2) return { range, header: true };
+  }
+  let range = tableRange(book(), grid.sheet, s, { row, column });
+  // Une seule colonne choisie : le reste du tableau suit, pour ne pas mélanger
+  // les lignes.
+  if (s.c1 === s.c2 && s.r1 !== s.r2) {
+    const table = regionAround(book(), grid.sheet, range.r2, column);
+    range = s.r2 === LAST_ROW && s.r1 === 1 ? table : { ...range, c1: table.c1, c2: table.c2 };
+  }
+  return { range, header: guessHeader(book(), grid.sheet, range) };
+}
+
+function applySort(range: Range, keys: SortKey[], header: boolean) {
+  grid.change(() => sortRange(book(), grid.sheet, range, keys, header));
+}
+
+/** Tri immédiat selon la colonne de la cellule active. */
+function quickSort(descending: boolean) {
+  const { range, header } = sortTarget();
+  if (range.r2 <= range.r1) return showError("Placez-vous dans un tableau d'au moins deux lignes.");
+  applySort(range, [{ column: grid.cursor.column, descending }], header);
+}
+
+async function openSort() {
+  const { range, header } = sortTarget();
+  if (range.r2 <= range.r1) return showError("Placez-vous dans un tableau d'au moins deux lignes.");
+  const form = document.createElement("div");
+  form.className = "list-form sort-form";
+  form.innerHTML = `
+    <label class="inline"><input type="checkbox" id="sort-header" /> La première ligne contient des titres</label>
+    ${["Trier par", "Puis par"]
+      .map((label, i) => `<div class="sort-key"><span>${label}</span><select id="sort-column-${i}" aria-label="${label}"></select><select id="sort-order-${i}" aria-label="Ordre"><option value="">A à Z, 1 à 9</option><option value="down">Z à A, 9 à 1</option></select></div>`)
+      .join("")}`;
+  const get = <T extends HTMLElement>(id: string) => form.querySelector<T>(`#${id}`)!;
+  const head = get<HTMLInputElement>("sort-header");
+  const columns = [0, 1].map((i) => get<HTMLSelectElement>(`sort-column-${i}`));
+  const fill = () =>
+    columns.forEach((select, i) => {
+      const value = select.value || (i ? "" : String(Math.min(range.c2, Math.max(range.c1, grid.cursor.column))));
+      select.replaceChildren(...(i ? [new Option("Rien d'autre", "")] : []));
+      for (let c = range.c1; c <= range.c2; c++) select.append(new Option(columnTitle(book(), grid.sheet, c, head.checked ? range.r1 : 0), String(c)));
+      select.value = value;
+    });
+  head.checked = header;
+  head.addEventListener("change", fill);
+  fill();
+  const answer = await ask(`Trier ${rangeName(range)}`, [form], [
+    ["", "Annuler"],
+    ["ok", "Trier"],
+  ]);
+  if (answer !== "ok") return;
+  const keys = columns.flatMap((select, i) =>
+    select.value ? [{ column: Number(select.value), descending: !!get<HTMLSelectElement>(`sort-order-${i}`).value }] : [],
+  );
+  applySort(range, keys, head.checked);
+}
+
+/** Pose les boutons de filtre sur le tableau, ou les retire. */
+function toggleFilter() {
+  const { sheet } = grid;
+  if (grid.filter) return grid.change(() => book().deleteAutoFilter(sheet));
+  const range = tableRange(book(), sheet, grid.selection, grid.cursor);
+  if (range.r2 <= range.r1) return showError("Placez-vous dans un tableau : une ligne de titres, puis des données.");
+  grid.change(() => writeFilter(book(), sheet, range));
+}
+
+/** Applique les critères en place, ou aucun, aux données actuelles. */
+function refilter(clear = false) {
+  const f = readFilter(book(), grid.sheet);
+  if (f) grid.change(() => writeFilter(book(), grid.sheet, grownRange(book(), grid.sheet, f), clear ? undefined : f.columns));
+}
+
+function openFilter(column: number) {
+  const f = grid.filter;
+  if (!f || !editor.commit()) return;
+  const { sheet } = grid;
+  const panel = filterPanel(book(), sheet, f, column, {
+    sort: (descending) => {
+      applySort(grownRange(book(), sheet, f), [{ column, descending }], true);
+      editor.focus();
+    },
+    apply: (filter) => {
+      const columns = new Map(f.columns);
+      if (filter) columns.set(column, filter);
+      else columns.delete(column);
+      grid.change(() => writeFilter(book(), sheet, grownRange(book(), sheet, f), columns));
+      editor.focus();
+    },
+  });
+  const box = grid.cellBox(f.range.r1, column);
+  const view = $("grid").getBoundingClientRect();
+  const anchor = document.createElement("span");
+  anchor.style.cssText = `position:fixed;left:${view.left + box.left}px;top:${view.top + box.top}px;width:${box.width}px;height:${box.height}px;`;
+  document.body.append(anchor);
+  popup(anchor, [{ content: () => panel }], { align: "right", className: "filter-popup" });
+  anchor.remove();
 }
 
 const freeze = (rows: number, columns: number) =>
@@ -658,7 +797,7 @@ async function pasteFromMenu() {
 function undo(redo = false) {
   if (editor.editing) return;
   if (redo ? !book().canRedo() : !book().canUndo()) return;
-  grid.change(() => (redo ? book().redo() : book().undo()));
+  grid.change(() => step(book(), redo));
   // L'annulation peut toucher les feuilles elles-mêmes.
   refresh();
 }
@@ -750,6 +889,7 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       SEP,
       ...clipboardItems(),
       SEP,
+      { label: "Rechercher et remplacer…", shortcut: "⌘F", action: () => finder.open() },
       { label: "Tout sélectionner", shortcut: "⌘A", action: selectAll },
       { label: "Effacer le contenu", shortcut: "⌫", action: () => editor.clear() },
       SEP,
@@ -840,6 +980,20 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
     ],
   },
   {
+    label: "Données",
+    items: () => [
+      { label: "Trier de A à Z", action: () => quickSort(false) },
+      { label: "Trier de Z à A", action: () => quickSort(true) },
+      { label: "Trier la plage…", action: () => void openSort() },
+      SEP,
+      { label: "Filtre", shortcut: "⇧⌘L", checked: !!grid.filter, action: toggleFilter },
+      { label: "Montrer toutes les lignes", disabled: !grid.filter, action: () => refilter(true) },
+      { label: "Appliquer de nouveau le filtre", disabled: !grid.filter?.columns.size, action: () => refilter() },
+      SEP,
+      { label: "Liste déroulante…", action: () => void editList() },
+    ],
+  },
+  {
     label: "Aide",
     items: () => [
       { label: "Guide de Calc machine", action: () => void showGuide(guide.openStart) },
@@ -903,6 +1057,8 @@ const ACTIONS: Record<string, (button: HTMLElement) => void> = {
   alignRight: () => align("right"),
   wrap,
   sum,
+  filter: toggleFilter,
+  find: () => (finder.shown ? finder.close() : finder.open()),
   clearFormat,
 };
 
@@ -944,7 +1100,7 @@ document.addEventListener("keydown", (e) => {
   const main = isMac ? e.metaKey : e.ctrlKey;
   if (!main || e.altKey || document.querySelector("dialog[open]")) return;
   const key = e.key.toLowerCase();
-  const inOther = e.target instanceof HTMLElement && e.target.matches("[contenteditable], #font-size, #name-box");
+  const inOther = e.target instanceof HTMLElement && e.target.matches("[contenteditable], input, select");
   const everywhere: Record<string, () => void> = {
     n: newDoc,
     o: () => (e.shiftKey ? showPanel($("side-panel").hidden) : void openFile()),
@@ -955,6 +1111,7 @@ document.addEventListener("keydown", (e) => {
     ":": showShortcuts,
   };
   if (guide.shown) delete everywhere.s;
+  else everywhere.f = () => void (editor.commit() && finder.open());
   const inGrid: Record<string, () => void> = {
     z: () => undo(e.shiftKey),
     y: () => undo(true),
@@ -964,12 +1121,18 @@ document.addEventListener("keydown", (e) => {
     a: selectAll,
     "\\": clearFormat,
   };
+  if (e.shiftKey) inGrid.l = toggleFilter;
   let action = everywhere[key];
   if (!action && !editor.editing && !inOther && !guide.shown) action = key === "x" && e.shiftKey ? () => toggle("font.strike") : inGrid[key];
   if (!action) return;
   e.preventDefault();
   closeMenus();
   action();
+});
+
+document.addEventListener("keydown", (e) => {
+  // Échap déjà pris par un menu, une saisie ou une copie : il ne va pas plus loin.
+  if (e.key === "Escape" && finder.shown && !document.querySelector("dialog[open]")) finder.close();
 });
 
 // --- Démarrage -----------------------------------------------------------------------------------------

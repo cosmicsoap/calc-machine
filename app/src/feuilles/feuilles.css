@@ -5,6 +5,11 @@
   width: 112px;
 }
 
+/* Fenêtre étroite : la barre passe sur deux lignes au lieu d'être coupée. */
+.toolbar {
+  flex-wrap: wrap;
+}
+
 .formula-row {
   display: flex;
   align-items: center;
@@ -420,4 +425,204 @@ body.guide-on #sheet-list,
   margin: 0 0 12px;
   color: var(--muted);
   font: inherit;
+}
+
+/* Rechercher et remplacer. */
+.find-bar {
+  position: absolute;
+  top: 6px;
+  right: 22px;
+  z-index: 7;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 460px;
+  max-width: calc(100% - 40px);
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--page);
+  color: var(--ink);
+  box-shadow: 0 2px 8px rgb(60 64 67 / 0.25);
+  font-size: 13px;
+}
+
+.find-bar[hidden] {
+  display: none;
+}
+
+.find-bar input[type="text"],
+.filter-panel :is(input[type="text"], select) {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--page);
+  color: var(--ink);
+  font: inherit;
+}
+
+.find-bar input[type="text"] {
+  flex: 1 1 130px;
+}
+
+.find-bar button,
+.filter-panel button {
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.find-bar button:hover,
+.filter-panel button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.find-bar .icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+#find-count {
+  max-width: 170px;
+  color: var(--muted);
+}
+
+.find-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  width: 100%;
+}
+
+.find-options label,
+.filter-values label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.filter-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 270px;
+  padding: 6px 12px 8px;
+  font-size: 13px;
+}
+
+.filter-title {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filter-sort,
+.filter-operands {
+  display: flex;
+  gap: 6px;
+}
+
+.filter-sort button {
+  flex: 1;
+  border: 1px solid var(--line);
+}
+
+.filter-operands input {
+  flex: 1;
+}
+
+.filter-panel [hidden] {
+  display: none;
+}
+
+.filter-search {
+  width: 100%;
+}
+
+.filter-values label {
+  padding: 3px 2px;
+}
+
+.filter-values label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filter-all {
+  margin-top: 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.filter-list {
+  max-height: min(220px, 30vh);
+  overflow-y: auto;
+}
+
+.filter-more,
+.filter-error {
+  margin: 0;
+  color: var(--muted);
+}
+
+.filter-error {
+  color: #c0392b;
+}
+
+:is(.filter-more, .filter-error):empty {
+  display: none;
+}
+
+.filter-buttons {
+  display: flex;
+  justify-content: space-between;
+}
+
+.filter-panel button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.filter-panel button.primary {
+  padding: 6px 14px;
+  border-radius: 16px;
+  background: var(--button);
+  color: var(--button-ink);
+}
+
+.filter-panel button.primary:hover {
+  background: var(--button);
+}
+
+.list-form label.inline {
+  display: flex;
+  flex-direction: row;
+  gap: 6px;
+}
+
+.sort-key {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.sort-key span {
+  width: 70px;
+}
+
+.sort-key select:first-of-type {
+  flex: 1;
+  min-width: 0;
 }
