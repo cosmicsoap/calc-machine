@@ -6,6 +6,7 @@
 import { keepColors } from "./couleurs";
 import { readCharts } from "./graphiques";
 import { readCheck, type Check } from "./regles";
+import { readNotes } from "./notes";
 import { LAST_ROW, parseRange, rangeName, type Range, type Workbook } from "./moteur";
 
 export interface List {
@@ -101,7 +102,7 @@ const write = (ranges: Range[]) => ranges.map(rangeA1).join(" ");
 const rangeA1 = (r: Range) => `${rangeName({ ...r, r2: r.r1, c2: r.c1 })}:${rangeName({ ...r, r1: r.r2, c1: r.c2 })}`;
 
 /** Ce qui reste d'une plage quand on en retire une autre. */
-function subtract(a: Range, b: Range): Range[] {
+export function subtract(a: Range, b: Range): Range[] {
   if (b.r1 > a.r2 || b.r2 < a.r1 || b.c1 > a.c2 || b.c2 < a.c1) return [a];
   const r1 = Math.max(a.r1, b.r1);
   const r2 = Math.min(a.r2, b.r2);
@@ -205,7 +206,8 @@ export function fillLists(book: Workbook, sheet: number, from: Range, to: Range)
 export function forgetDeleted(book: Workbook, sheet: number, deleted: Range) {
   const inside = readLists(book, sheet).filter((l) => l.ranges.every((r) => !subtract(r, deleted).length));
   const charts = readCharts(book, sheet).filter((c) => c.data?.sheet === sheet && c.data.ranges.every((r) => !subtract(r, deleted).length));
-  for (const { index } of [...inside, ...charts].sort((a, b) => b.index - a.index)) book.deleteConditionalFormatting(sheet, index);
+  const notes = readNotes(book, sheet).filter((n) => n.ranges.every((r) => !subtract(r, deleted).length));
+  for (const { index } of [...inside, ...charts, ...notes].sort((a, b) => b.index - a.index)) book.deleteConditionalFormatting(sheet, index);
   keepColors(book, sheet, deleted);
 }
 

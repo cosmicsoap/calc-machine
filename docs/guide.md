@@ -35,6 +35,10 @@ Tirez le petit carré en bas à droite de la sélection. Les formules s'adaptent
 - Un **clic droit** sur un en-tête permet d'insérer, supprimer ou masquer.
 - **Affichage > Figer** garde à l'écran les premières lignes et colonnes quand la feuille défile.
 
+### Notes
+
+**Insertion > Note…** (⇧F2), ou un clic droit sur la cellule, y accroche une note sans changer son contenu. Un petit coin orange la signale, et elle s'affiche au survol de la cellule. Elle suit sa ligne quand vous triez. Les notes et les commentaires des fichiers Excel sont repris, et gardés à l'export comme des notes.
+
 ## Formules
 
 Une formule commence par `=`. Les fonctions portent leur nom français et les arguments sont séparés par des points-virgules.
@@ -254,10 +258,10 @@ Comme tout s'enregistre au fur et à mesure, Calc machine garde aussi des **vers
 
 **Fichier > Ouvrir…** (⌘O) ouvre aussi les fichiers **.xlsx**. Vous travaillez toujours sur une **copie** : le fichier d'origine n'est jamais modifié.
 
-- Les valeurs, les formules, la mise en forme, les volets figés, les filtres, les listes déroulantes et les règles de saisie simples sont repris.
+- Les valeurs, les formules, la mise en forme, les volets figés, les filtres, les listes déroulantes, les notes et les règles de saisie simples sont repris.
 - La police la plus utilisée du fichier est remplacée par Lexend ; les autres restent.
 - Les graphiques à un seul type (colonnes, barres, courbes, aires, secteurs, anneau, points) sont repris avec les couleurs de Calc machine, et gardés à l'export. Les autres, comme les graphiques combinés, ne le sont pas.
-- Les images, les commentaires, les tableaux croisés et les macros ne sont pas repris. Si le fichier en contient, Calc machine vous le dit à l'ouverture.
+- Les images, les tableaux croisés et les macros ne sont pas repris. Si le fichier en contient, Calc machine vous le dit à l'ouverture.
 
 **Fichier > Exporter en Excel** crée un nouveau fichier .xlsx.
 

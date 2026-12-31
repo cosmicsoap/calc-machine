@@ -301,7 +301,7 @@ fn ecrire_regle(textes: &[String], plage: &str) -> Option<(String, Vec<String>)>
     Some((attributs, formules))
 }
 
-fn sur(t: &str) -> String {
+pub(crate) fn sur(t: &str) -> String {
     t.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")

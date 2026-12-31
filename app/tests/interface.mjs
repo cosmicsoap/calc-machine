@@ -1193,6 +1193,40 @@ await test("cases à cocher : clic, espace, saisie, VRAI reconnu", async (page, 
   assert.equal(await content("B3"), "FAUX");
 });
 
+await test("notes : écrire, survoler, trier, retirer", async (page, t) => {
+  const { type, go, k, shown, menu, at } = t;
+  await type("A1", "c", "a", "b");
+  const over = async (row) => {
+    await page.mouse.move(...(await at(5, 9)));
+    await page.mouse.move(...(await at(1, row)), { steps: 3 });
+    await page.waitForTimeout(350);
+    return page.locator(".note-tip").evaluate((e) => (e.hidden ? null : e.textContent));
+  };
+  await go("A1");
+  await k.press("Shift+F2");
+  await page.fill("#note-text", 'Rappeler "lundi"\nsans faute');
+  await page.click("#message button.primary");
+  await page.waitForTimeout(80);
+  assert.equal(await over(1), 'Rappeler "lundi"\nsans faute');
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/note.png` });
+  assert.equal(await over(2), null);
+  // La note suit sa ligne au tri, et revient avec l'annulation.
+  await go("A1:A3");
+  await menu("Données", "Trier de A à Z");
+  await page.waitForTimeout(80);
+  assert.equal(await shown("A3"), "c");
+  assert.match(await over(3), /lundi/);
+  assert.equal(await over(1), null);
+  await k.press("Control+z");
+  assert.match(await over(1), /lundi/);
+  await go("A1");
+  await menu("Insertion", "Modifier la note…");
+  assert.match(await page.inputValue("#note-text"), /sans faute/);
+  await page.click("#message button[value=remove]");
+  await page.waitForTimeout(80);
+  assert.equal(await over(1), null);
+});
+
 await test("règles de saisie : refus, message, avertissement", async (page, t) => {
   const { type, go, k, content, menu } = t;
   const refused = async (cell, value, message) => {

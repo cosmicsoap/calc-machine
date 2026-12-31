@@ -24,6 +24,7 @@ import { layOut } from "./feuilles/impression";
 import { SheetPanel } from "./feuilles/panneau";
 import { askRule, askRules, type RuleAnswer } from "./feuilles/couleurs";
 import { askEntryRule } from "./feuilles/regle";
+import { askNote, NoteTip } from "./feuilles/note";
 import { askLink, LinkTip } from "./feuilles/lien";
 import { askPdfOptions } from "./feuilles/pdf";
 import type { ChartZone } from "./feuilles/trace-graphique";
@@ -32,6 +33,7 @@ import * as files from "./fichiers";
 import { addChart, deleteChart, type ChartSettings } from "./graphiques";
 import { buildRule, removeColor, saveColor } from "./couleurs";
 import { CHECKBOX, boxValue, writeCheck } from "./regles";
+import { setNote } from "./notes";
 import { group } from "./groupe";
 import { canOpenUrl, locate, type CellLink } from "./liens";
 import { choices, copyLists, forgetDeleted, parseSource, pasteLists, removeLists, setList, sourceName, sourceOf, type Source } from "./listes";
@@ -91,6 +93,7 @@ const grid: Grid = new Grid($("grid"), {
   onMenu: (event, hit) => gridMenu(event, hit),
   onChart: () => void editChart(),
   onHover: showChartTip,
+  onNote: (note) => noteTip.hover(editor.editing ? null : note),
   onLink: (link, open) => {
     if (link && open) followLink(link);
     else linkTip.hover(editor.editing ? null : link);
@@ -98,6 +101,7 @@ const grid: Grid = new Grid($("grid"), {
   onPoint: (range, done) => editor.point(range, done),
   onScroll: () => {
     linkTip.hide();
+    noteTip.hide();
     editor.place();
   },
   onError: showError,
@@ -106,6 +110,7 @@ const editor: Editor = new Editor(grid, $("formula"), $("name-box"), book, (text
   if (why) void ask(kept ? "Valeur à vérifier" : "Valeur refusée", `« ${text} » ne convient pas. ${why}`, [["", "OK"]]);
   else void ask("Valeur refusée", `« ${text} » n'est pas dans la liste déroulante de cette cellule.`, [["", "OK"]]);
 });
+const noteTip = new NoteTip(grid);
 const linkTip = new LinkTip(grid, { open: followLink, edit: (link) => void editLink(link), remove: removeLink });
 const panel = new SheetPanel($("sheet-list"), {
   book,
@@ -823,6 +828,16 @@ async function editList() {
   grid.change(() => setList(book(), sheet, selection, source, strict.checked));
 }
 
+async function editNote() {
+  if (!editor.commit()) return;
+  const { sheet, cursor } = grid;
+  const { row, column } = grid.mergedAt(cursor.row, cursor.column) ?? cursor;
+  const text = grid.noteAt(row, column)?.text ?? "";
+  noteTip.hide();
+  const next = await askNote(ask, rangeName({ r1: row, c1: column, r2: row, c2: column }), text);
+  if (next !== null && next !== text) grid.change(() => setNote(book(), sheet, row, column, next));
+}
+
 /** Met des cases à cocher dans la sélection, ou les retire. */
 function toggleCheckboxes() {
   if (!editor.commit()) return;
@@ -1353,7 +1368,7 @@ function gridMenu(event: MouseEvent, hit: Hit) {
     );
   } else if (hit.kind === "chart") {
     items.push({ label: "Modifier le graphique…", action: () => void editChart() }, { label: "Supprimer le graphique", shortcut: "⌫", action: () => removeChart() });
-  } else items.push(...rowItems(), SEP, ...columnItems(), SEP, ...linkItems(), checkboxItem(), { label: "Couleurs automatiques…", action: () => void editColors() }, { label: "Effacer le contenu", shortcut: "⌫", action: () => editor.clear() });
+  } else items.push(...rowItems(), SEP, ...columnItems(), SEP, ...linkItems(), noteItem(), checkboxItem(), { label: "Couleurs automatiques…", action: () => void editColors() }, { label: "Effacer le contenu", shortcut: "⌫", action: () => editor.clear() });
   // Point d'ancrage à l'endroit du clic.
   const anchor = document.createElement("span");
   anchor.style.cssText = `position:fixed;left:${event.clientX}px;top:${event.clientY}px;`;
@@ -1374,6 +1389,7 @@ function showPanel(on: boolean) {
   $("panel-show").hidden = on;
 }
 
+const noteItem = (): MenuItem => ({ label: grid.noteAt(grid.cursor.row, grid.cursor.column) ? "Modifier la note…" : "Note…", shortcut: "⇧F2", action: () => void editNote() });
 const checkboxItem = (): MenuItem => ({ label: "Cases à cocher", checked: grid.listAt(grid.cursor.row, grid.cursor.column)?.check?.kind === "case", action: toggleCheckboxes });
 
 const MENUS: { label: string; items: () => MenuItem[] }[] = [
@@ -1462,6 +1478,7 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       { label: "Tableau croisé…", action: () => void newPivot() },
       { label: "Somme", action: sum },
       ...linkItems().slice(-1),
+      noteItem(),
       { label: "Liste déroulante…", action: () => void editList() },
       checkboxItem(),
     ],
@@ -1682,6 +1699,12 @@ document.addEventListener("keydown", (e) => {
   if (e.isTrusted) taken = { key, time: Date.now() };
   closeMenus();
   action();
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "F2" || !e.shiftKey || !ownField() || special() || document.querySelector("dialog[open]")) return;
+  e.preventDefault();
+  void editNote();
 });
 
 document.addEventListener("keydown", (e) => {

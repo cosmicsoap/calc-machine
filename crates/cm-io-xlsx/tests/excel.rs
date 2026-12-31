@@ -9,9 +9,10 @@ const COMPLET: &[u8] = include_bytes!("fichiers/complet.xlsx");
 fn annonce_les_pertes() {
     let import = cm_io_xlsx::importer(COMPLET, "complet", "UTC").unwrap();
     let liste = import.pertes.join(" ; ");
-    for attendu in ["commentaires", "1 tableau structuré"] {
-        assert!(liste.contains(attendu), "{attendu} absent de : {liste}");
-    }
+    assert!(liste.contains("1 tableau structuré"), "{liste}");
+    assert!(!liste.contains("commentaire"), "{liste}");
+    let notes = regles(&import.octets, 0);
+    assert!(notes.iter().any(|r| r.1.contains("\"cm.note\"")), "{notes:?}");
     assert!(!liste.contains("graphique"), "{liste}");
 }
 
@@ -62,9 +63,9 @@ fn regles(octets: &[u8], feuille: u32) -> Vec<(String, String)> {
         .get_conditional_formatting_list(feuille)
         .unwrap()
         .into_iter()
-        .map(|r| match r.cf_rule {
-            ironcalc_base::cf_types::CfRule::Formula { formula, .. } => (r.range, formula),
-            autre => panic!("{autre:?}"),
+        .filter_map(|r| match r.cf_rule {
+            ironcalc_base::cf_types::CfRule::Formula { formula, .. } => Some((r.range, formula)),
+            _ => None,
         })
         .collect();
     liste.sort();
@@ -323,4 +324,43 @@ fn garde_les_cases_et_les_regles_de_saisie() {
         assert!(formule.ends_with(&format!("{})", attendu.1)), "{formule}");
     }
     assert_eq!(lues.len(), regles.len());
+}
+
+#[test]
+fn garde_les_notes() {
+    use ironcalc_base::cf_types::CfRuleInput;
+    use ironcalc_base::types::Dxf;
+    let mut m = Model::new_empty("t", "fr", "UTC", "fr").unwrap();
+    m.set_user_input(0, 1, 1, "https://exemple.fr".into())
+        .unwrap();
+    for (plage, note) in [
+        ("B5", "ancienne"),
+        ("B5", "Rappeler <lundi> & \"\"demander\"\"\nle salaire"),
+        ("A1", "vu ; à revoir, 3 fois"),
+    ] {
+        let regle = CfRuleInput::Formula {
+            formula: format!("=ET(FAUX;\"cm.note\";\"{note}\")"),
+            format: Dxf::default(),
+            stop_if_true: false,
+        };
+        m.add_conditional_formatting(0, plage, regle).unwrap();
+    }
+    let excel = cm_io_xlsx::exporter(&m.to_bytes()).unwrap();
+    if let Ok(chemin) = std::env::var("CM_ECRIRE") {
+        std::fs::write(chemin, &excel).unwrap();
+    }
+    let relu = cm_io_xlsx::importer(&excel, "relu", "UTC").unwrap();
+    assert!(relu.pertes.is_empty(), "{:?}", relu.pertes);
+    let mut lues = regles(&relu.octets, 0);
+    lues.sort();
+    assert_eq!(lues.len(), 2, "{lues:?}");
+    assert_eq!(lues[0].0, "A1");
+    assert!(lues[0].1.contains("\"cm.note\";\"vu ; à revoir, 3 fois\""));
+    assert_eq!(lues[1].0, "B5");
+    assert!(
+        lues[1]
+            .1
+            .contains("\"Rappeler <lundi> & \"\"demander\"\"\nle salaire\""),
+        "{lues:?}"
+    );
 }

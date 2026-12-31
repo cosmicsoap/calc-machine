@@ -375,7 +375,7 @@ export class Editor {
       return;
     }
     if (e.key === " " && !e.metaKey && !e.ctrlKey && !e.altKey && this.grid.toggleBoxes()) stop();
-    else if (e.key === "F2") {
+    else if (e.key === "F2" && !e.shiftKey) {
       stop();
       this.open();
     } else if ((e.key === "Delete" || e.key === "Backspace") && !e.metaKey && !e.ctrlKey) {

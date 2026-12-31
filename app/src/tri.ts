@@ -4,6 +4,7 @@
 import type { AutoFilter, Filter, FilterCondition } from "@ironcalc/wasm";
 
 import { group } from "./groupe";
+import { moveNotes, readNotes } from "./notes";
 import { CELL_TEXT, LAST_COLUMN, columnName, parseRange, rangeName, type Range, type Workbook } from "./moteur";
 
 export type { Filter };
@@ -149,6 +150,12 @@ export function sortRange(book: Workbook, sheet: number, range: Range, keys: Sor
   const { row, column, range: selected } = book.getSelectedView();
   const ranks = keys.map((key) => textRanks(book, sheet, key.column, first, range.r2));
   const helpers = ranks.filter((r) => r !== null);
+  // Les notes ne suivent pas le tri du moteur : une colonne de plus retient la
+  // place d'origine des lignes.
+  const lines = { ...range, r1: first };
+  const noted = readNotes(book, sheet).some((n) => n.ranges.some((r) => r.r1 <= lines.r2 && r.r2 >= lines.r1 && r.c1 <= lines.c2 && r.c2 >= lines.c1));
+  if (noted) helpers.push(Array.from({ length: range.r2 - first + 1 }, (_, i) => String(first + i)));
+  let order: number[] = [];
   // Le moteur trie sous une ligne de titres : il en faut une.
   const extraRow = first === 1 ? 1 : 0;
   const edge = [helpers.length ? "XFD\\$?\\d" : "", extraRow ? "1048576" : ""].filter(Boolean).join("|");
@@ -171,8 +178,8 @@ export function sortRange(book: Workbook, sheet: number, range: Range, keys: Sor
         // Sans la mise en forme héritée de la colonne voisine.
         book.rangeClearAll(sheet, top, range.c2 + 1, bottom, right);
         book.setSelectedCell(top, range.c2 + 1);
-        const lines = Array.from({ length: bottom - top + 1 }, (_, i) => helpers.map((h) => h[i]).join("\t"));
-        book.pasteCsvText({ sheet, row: top, column: range.c2 + 1, width: 1, height: 1 }, lines.join("\n"));
+        const values = Array.from({ length: bottom - top + 1 }, (_, i) => helpers.map((h) => h[i]).join("\t"));
+        book.pasteCsvText({ sheet, row: top, column: range.c2 + 1, width: 1, height: 1 }, values.join("\n"));
       }
       const all = rangeName({ r1: top - 1, c1: range.c1, r2: bottom, c2: right });
       const sortBy = (at: number, descending: boolean) =>
@@ -183,8 +190,10 @@ export function sortRange(book: Workbook, sheet: number, range: Range, keys: Sor
         const helper = ranks[i];
         if (helper) sortBy(range.c2 + 1 + helpers.indexOf(helper), keys[i].descending);
       }
+      if (noted) order = Array.from({ length: bottom - top + 1 }, (_, i) => Number(book.getCellContent(sheet, top + i, right)));
       if (helpers.length) book.deleteColumns(sheet, range.c2 + 1, helpers.length);
       if (extraRow) book.deleteRows(sheet, 1, 1);
+      if (noted) moveNotes(book, sheet, lines, order);
       for (const f of fragile) book.setUserInput(f.sheet, f.row, f.column, f.content);
       book.evaluate();
       if (filter) book.setAutoFilter(sheet, { range: filter.range, columns: filter.columns });

@@ -969,6 +969,29 @@ html[data-theme="dark"] .chart-preview {
   display: none;
 }
 
+.note-tip {
+  position: absolute;
+  z-index: 6;
+  max-width: 280px;
+  max-height: 60%;
+  padding: 8px 12px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-left: 3px solid #d9822b;
+  border-radius: 8px;
+  background: var(--page);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+  color: var(--ink);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.note-tip[hidden] {
+  display: none;
+}
+
 .link-open {
   overflow: hidden;
   padding: 4px 6px 4px 0;

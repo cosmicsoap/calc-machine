@@ -6,6 +6,7 @@
 
 mod graphiques;
 mod listes;
+mod notes;
 
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
@@ -41,6 +42,7 @@ pub fn importer(contenu: &[u8], nom: &str, fuseau: &str) -> Result<Import, Erreu
     let graphiques = graphiques::reprendre(contenu, &mut modele)?;
     let mut pertes = pertes(contenu, graphiques)?;
     pertes.extend(listes::reprendre(contenu, &mut modele)?);
+    notes::reprendre(contenu, &mut modele)?;
     mettre_la_police(&mut modele);
     modele.evaluate();
     Ok(Import {
@@ -101,6 +103,7 @@ fn convertir(octets: &[u8], garder: bool) -> Result<Copie, Erreur> {
     let mut modele = Model::from_bytes(octets, "fr").map_err(Erreur::Ecriture)?;
     let graphiques = graphiques::extraire(&mut modele, garder);
     let validations = listes::extraire(&mut modele)?;
+    let notes = notes::extraire(&mut modele);
     let mut tables = Vec::new();
     for f in &mut modele.workbook.worksheets {
         f.conditional_formatting.retain(|r| {
@@ -126,7 +129,8 @@ fn convertir(octets: &[u8], garder: bool) -> Result<Copie, Erreur> {
         .map_err(|e| Erreur::Ecriture(e.to_string()))?;
     let excel = tailles_par_defaut(excel)?;
     let excel = listes::ecrire(excel, &validations)?;
-    let octets = graphiques::ecrire(excel, &modele, &graphiques)?;
+    let excel = graphiques::ecrire(excel, &modele, &graphiques)?;
+    let octets = notes::ecrire(excel, &notes)?;
     Ok(Copie { octets, tables })
 }
 
@@ -203,12 +207,6 @@ fn pertes(contenu: &[u8], repris: usize) -> Result<Vec<String>, Erreur> {
         "tableau structuré (ses cellules sont gardées, les formules qui le citent sont à refaire)",
         "tableaux structurés (leurs cellules sont gardées, les formules qui les citent sont à refaire)",
     );
-    if noms
-        .iter()
-        .any(|n| n.starts_with("xl/comments") || n.starts_with("xl/threadedComments"))
-    {
-        liste.push("les commentaires et les notes".into());
-    }
     if noms.iter().any(|n| n == "xl/vbaProject.bin") {
         liste.push("les macros".into());
     }

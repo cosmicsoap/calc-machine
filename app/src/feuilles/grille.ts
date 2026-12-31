@@ -17,6 +17,7 @@ import {
 import { group, step, tagged } from "../groupe";
 import type { CellLink } from "../liens";
 import { fillLists, listAt, type List } from "../listes";
+import { noteAt, readNotes, type Note } from "../notes";
 import { readFilter, type SheetFilter } from "../tri";
 import { isMac } from "../commun/platform";
 import { Axis } from "./axe";
@@ -56,6 +57,8 @@ export interface GridEvents {
   onFilter: (column: number) => void;
   /** Lien survolé, ou aucun ; `open` : clic avec ⌘ ou Ctrl. */
   onLink: (link: CellLink | null, open: boolean) => void;
+  /** Note de la cellule survolée. */
+  onNote: (note: { row: number; column: number; text: string } | null) => void;
   /** Double-clic sur un graphique. */
   onChart: () => void;
   /** Valeurs survolées dans un graphique. */
@@ -70,6 +73,7 @@ export interface GridEvents {
 export class Grid extends Painter<CanvasRenderingContext2D> {
   private readonly canvas: HTMLCanvasElement;
   private readonly spacer: HTMLElement;
+  private notes: Note[] = [];
   private links = new Map<number, CellLink>();
   filter: SheetFilter | null = null;
   /** Résultats de la recherche dans cette feuille, surlignés. Clés de `cellKey`. */
@@ -179,6 +183,7 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
     this.frozenRows = this.book.getFrozenRowsCount(sheet);
     this.frozenColumns = this.book.getFrozenColumnsCount(sheet);
     this.loadExtras();
+    this.notes = readNotes(this.book, sheet);
     if (!this.chart) this.chosen = null;
     for (const c of this.charts) {
       this.lastRow = Math.max(this.lastRow, this.rows.at(this.rows.start(c.row) + c.dy + c.h) + 5);
@@ -260,6 +265,8 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
   private get frozenH() {
     return this.rows.start(this.frozenRows + 1);
   }
+
+  noteAt = (row: number, column: number) => (this.notes.length ? noteAt(this.notes, row, column) : undefined);
 
   linkAt = (row: number, column: number) => this.links.get(cellKey(row, column));
 
@@ -588,11 +595,15 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
       if (hit.kind === "chart") {
         const { across, down } = hit;
         this.events.onLink(null, false);
+        this.events.onNote(null);
         s.style.cursor = across && down ? (across === down ? "nwse-resize" : "nesw-resize") : across ? "ew-resize" : down ? "ns-resize" : "default";
         this.events.onHover(this.zoneAt(hit.index, e), e);
         return;
       }
       this.events.onHover(null, e);
+      const cell = "row" in hit && "column" in hit && !["column", "row", "columnEdge", "rowEdge", "corner"].includes(kind) ? (this.mergedAt(hit.row, hit.column) ?? hit) : null;
+      const note = cell && this.noteAt(cell.row, cell.column);
+      this.events.onNote(note ? { row: cell.row, column: cell.column, text: note.text } : null);
       this.events.onLink(kind === "cell" ? (this.linkAt(hit.row, hit.column) ?? null) : null, false);
       s.style.cursor =
         kind === "columnEdge" ? "col-resize" : kind === "rowEdge" ? "row-resize" : kind === "handle" ? "crosshair" : kind === "list" || kind === "filter" || kind === "box" ? "pointer" : "cell";
@@ -600,6 +611,7 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
     s.addEventListener("mouseleave", (e) => {
       this.events.onHover(null, e);
       this.events.onLink(null, false);
+      this.events.onNote(null);
     });
     s.addEventListener("mousedown", (e) => {
       if (e.button !== 0 || inScrollbar(e)) return;
@@ -1064,6 +1076,7 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
       gridLines: this.book.getShowGridLines(this.sheet),
     });
     this.paintFilters(part);
+    this.paintNotes(part);
     this.paintSelection();
     this.ctx.restore();
   }
@@ -1116,6 +1129,30 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
         ctx.fillRect(x - 4.5, y - 3.5, 9, 1.3);
         ctx.fillRect(x - 3, y - 0.6, 6, 1.3);
         ctx.fillRect(x - 1.5, y + 2.3, 3, 1.3);
+      }
+    }
+  }
+
+  /** Un petit coin marque les cellules qui ont une note. */
+  private paintNotes(part: Range) {
+    const { ctx } = this;
+    ctx.fillStyle = "#d9822b";
+    for (const { ranges } of this.notes) {
+      for (const r of ranges) {
+        for (let row = Math.max(r.r1, part.r1); row <= Math.min(r.r2, part.r2); row++) {
+          if (!this.rows.sizeOf(row)) continue;
+          for (let c = Math.max(r.c1, part.c1); c <= Math.min(r.c2, part.c2); c++) {
+            if (!this.columns.sizeOf(c)) continue;
+            const m = this.mergedAt(row, c);
+            const box = this.rect(m ? { r1: row, r2: row, c1: c, c2: m.column + m.width - 1 } : { r1: row, r2: row, c1: c, c2: c });
+            const x = box.x + box.w - 1;
+            ctx.beginPath();
+            ctx.moveTo(x - 7, box.y);
+            ctx.lineTo(x, box.y);
+            ctx.lineTo(x, box.y + 7);
+            ctx.fill();
+          }
+        }
       }
     }
   }

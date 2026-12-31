@@ -38,7 +38,7 @@ const MAX_POINTS: i32 = 5000;
 const COULEURS: [&str; 8] = [
     "257DE0", "F47230", "00B894", "F2A600", "EE7FAC", "008A17", "6A4CE2", "EC4647",
 ];
-const RELATIONS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+pub(crate) const RELATIONS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 // --- Lecture -------------------------------------------------------------------------------
 
@@ -832,6 +832,6 @@ pub fn ecrire(excel: Vec<u8>, modele: &Model, tous: &[Graphique]) -> Result<Vec<
     Ok(sortie.finish().map_err(ecriture)?.into_inner())
 }
 
-fn relations(liens: &str) -> String {
+pub(crate) fn relations(liens: &str) -> String {
     format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">{liens}</Relationships>")
 }
