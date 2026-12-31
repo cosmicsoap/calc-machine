@@ -984,3 +984,90 @@ html[data-theme="dark"] .chart-preview {
 .link-open:hover {
   text-decoration: underline;
 }
+
+/* Couleurs automatiques. Les aperçus montrent les couleurs du mode clair. */
+#message-body > :is(.color-rules, .color-form) {
+  width: min(520px, 84vw);
+  max-width: none;
+}
+
+#message-body .color-rules {
+  max-height: 50vh;
+  margin: 0 0 10px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.color-rules li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.color-rule-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.color-rule-text small {
+  display: block;
+  color: var(--muted);
+}
+
+.color-swatch {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 26px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.color-when {
+  display: flex;
+  gap: 12px;
+}
+
+.color-when label {
+  flex: 1;
+  min-width: 0;
+}
+
+.color-form label[hidden],
+.color-marks[hidden] {
+  display: none;
+}
+
+.color-form select {
+  width: 100%;
+}
+
+.color-looks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.color-look {
+  padding: 3px;
+  border: 2px solid transparent;
+  border-radius: 9px;
+  background: none;
+  cursor: pointer;
+}
+
+.color-look[aria-checked="true"] {
+  border-color: var(--accent);
+}
+
+.color-marks {
+  display: flex;
+  gap: 18px;
+}

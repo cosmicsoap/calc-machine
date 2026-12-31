@@ -2,6 +2,7 @@
 // d'un PDF (impression.ts).
 
 import { CELL_NUMBER, CELL_TEXT, fontName, type CellStyle, type MergedCell, type Range, type Workbook } from "../moteur";
+import type { CfDataBar } from "@ironcalc/wasm";
 import { chartData, readCharts, type Chart, type ChartData } from "../graphiques";
 import type { Axis } from "./axe";
 import { drawChart, type ChartZone } from "./trace-graphique";
@@ -11,6 +12,38 @@ export const PADDING = 5;
 const POINT = 4 / 3;
 /** Colonnes relues à gauche, pour les textes qui débordent. */
 const OVERFLOW = 8;
+/** Place d'une icône de mise en forme conditionnelle. */
+const ICON = 15;
+
+/** Contours des icônes d'Excel, autour de leur centre. Les autres sont des ronds. */
+const arrow = (angle: number): [number, number][] =>
+  ([[0, -6], [5, 0], [2, 0], [2, 6], [-2, 6], [-2, 0], [-5, 0]] as const).map(([x, y]) => [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle)]);
+const up: [number, number][] = [[0, -5], [6, 5], [-6, 5]];
+const down: [number, number][] = [[0, 5], [6, -5], [-6, -5]];
+const star = Array.from({ length: 10 }, (_, i): [number, number] => {
+  const r = i % 2 ? 2.6 : 6.2;
+  return [r * Math.sin((i * Math.PI) / 5), -r * Math.cos((i * Math.PI) / 5)];
+});
+const SHAPES: Record<string, [number, number][]> = {
+  ArrowUp: arrow(0),
+  ArrowRight: arrow(Math.PI / 2),
+  ArrowDown: arrow(Math.PI),
+  ArrowAngleUp: arrow(Math.PI / 4),
+  ArrowAngleDown: arrow((3 * Math.PI) / 4),
+  TriangleUp: up,
+  TriangleUpFilled: up,
+  ThumbsUp: up,
+  TriangleDown: down,
+  TriangleDownFilled: down,
+  ThumbsDown: down,
+  FlatRectangle: [[-6, -2], [6, -2], [6, 2], [-6, 2]],
+  Rhombus: [[0, -6], [6, 0], [0, 6], [-6, 0]],
+  Flag: [[-5, -6], [6, -3], [-3, 1], [-3, 6], [-5, 6]],
+  Check: [[-6, 0], [-4, -2], [-1.5, 1.5], [4, -5], [6, -3], [-1.5, 5]],
+  Cross: [[-5, -3], [-3, -5], [0, -2], [3, -5], [5, -3], [2, 0], [5, 3], [3, 5], [0, 2], [-3, 5], [-5, 3], [-2, 0]],
+  Exclamation: [[-1.8, -6], [1.8, -6], [1.2, 5], [-1.2, 5]],
+  Star: star,
+};
 
 export const LIGHT = {
   page: "#ffffff",
@@ -115,8 +148,8 @@ export abstract class Painter<P extends Pen = Pen> {
     const lastColumn = Math.min(options.last, part.c2 + 1);
     const width = lastColumn - firstColumn + 1;
     const block = book.getCellsBlock(sheet, part.r1, firstColumn, width, part.r2 - part.r1 + 1);
-    const styleOf = (row: number, column: number) =>
-      block.styles[block.style_indices[(row - part.r1) * width + column - firstColumn]].style;
+    const extended = (row: number, column: number) => block.styles[block.style_indices[(row - part.r1) * width + column - firstColumn]];
+    const styleOf = (row: number, column: number) => extended(row, column).style;
 
     if (options.gridLines) {
       ctx.fillStyle = this.colors.grid;
@@ -137,6 +170,14 @@ export abstract class Painter<P extends Pen = Pen> {
       ctx.fillRect(x - 1, this.y(run.row) - 1, this.x(end) + this.columns.sizeOf(end) - x + 1, this.rows.sizeOf(run.row) + 1);
     }
 
+    // Barres des couleurs automatiques, sous les textes.
+    if (block.styles.some((s) => s.data_bar)) {
+      for (const { row, column } of block.texts) {
+        const bar = column >= part.c1 && column <= part.c2 ? extended(row, column).data_bar : null;
+        if (bar) this.paintBar(bar, this.x(column), this.y(row), this.columns.sizeOf(column), this.rows.sizeOf(row));
+      }
+    }
+
     this.paintBehind(part);
     const filled = new Set(block.texts.filter((c) => c.text).map((c) => c.row * 32768 + c.column));
     for (const cell of block.texts) {
@@ -144,11 +185,16 @@ export abstract class Painter<P extends Pen = Pen> {
       const h = this.rows.sizeOf(cell.row);
       const w = this.columns.sizeOf(cell.column);
       if (!h || !w) continue;
-      const style = styleOf(cell.row, cell.column);
+      const { style, icon, data_bar, rating } = extended(cell.row, cell.column);
+      const mark = icon ?? rating;
+      const marks = icon ? 1 : (rating?.max ?? 0);
+      if (mark) this.paintIcons(mark.icon, this.color(mark.color), icon ? 1 : rating!.count, marks, this.x(cell.column), this.y(cell.row), w, h);
+      if (!(mark ?? data_bar)?.show_value && (mark ?? data_bar)) continue;
+      const taken = marks * ICON;
       const arrow = this.buttonWidth(cell.row, cell.column, cell.cell_type);
       const free = (column: number) =>
         column >= 1 && !filled.has(cell.row * 32768 + column) && !this.mergedAt(cell.row, column);
-      this.paintText(cell.text, style, cell.cell_type, cell.color, this.x(cell.column), this.y(cell.row), w - arrow, h, arrow ? undefined : (room) => {
+      this.paintText(cell.text, style, cell.cell_type, cell.color, this.x(cell.column) + taken, this.y(cell.row), w - arrow - taken, h, arrow || taken ? undefined : (room) => {
         // Un texte long déborde sur les cellules vides voisines.
         let before = 0;
         let after = 0;
@@ -180,6 +226,35 @@ export abstract class Painter<P extends Pen = Pen> {
       if (cell?.text) this.paintText(cell.text, style, cell.cell_type, cell.color, x, y, w, h);
       this.paintBorder(style.border, x, y, w, h);
     }
+  }
+
+  /** Barre d'une cellule, à partir du zéro de sa plage. */
+  private paintBar(bar: CfDataBar, x: number, y: number, w: number, h: number) {
+    if (w < 8 || h < 8) return;
+    const inner = w - 5;
+    const [from, to] = [bar.axis_position, bar.value].sort((a, b) => a - b);
+    this.ctx.fillStyle = this.color(bar.value < bar.axis_position ? bar.negative_color : bar.positive_color);
+    this.ctx.fillRect(x + 2 + from * inner, y + 2, Math.max(1, (to - from) * inner), h - 5);
+  }
+
+  /** Icônes des fichiers Excel, en formes simples : `count` pleines sur `max`. */
+  private paintIcons(icon: string, color: string, count: number, max: number, x: number, y: number, w: number, h: number) {
+    const { ctx } = this;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w - 1, h - 1);
+    ctx.clip();
+    for (let i = 0; i < max; i++) {
+      ctx.fillStyle = i < count ? color || "#6b7280" : "#d5d9de";
+      const [cx, cy] = [x + PADDING + i * ICON + 6, y + h / 2];
+      const points = SHAPES[icon];
+      ctx.beginPath();
+      if (points) points.forEach(([px, py], n) => (n ? ctx.lineTo(cx + px, cy + py) : ctx.moveTo(cx + px, cy + py)));
+      else ctx.arc(cx, cy, 5, 0, 2 * Math.PI);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   protected loadCharts() {

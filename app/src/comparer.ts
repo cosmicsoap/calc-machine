@@ -1,6 +1,7 @@
 // Différences entre deux versions d'un classeur, en phrases courtes.
 
 import { BLOCKS, blockTitle, isBoard, readBoard, type Block } from "./analyse";
+import { describe, readColors } from "./couleurs";
 import { CHART_TYPES, readCharts, type Chart } from "./graphiques";
 import { columnName, type Workbook } from "./moteur";
 import { cellText, isChecked, readTable, rowTitle, type Table } from "./tables";
@@ -141,6 +142,18 @@ function compareCharts(before: Workbook, a: number, after: Workbook, b: number):
   return [...found, ...come.map((c) => `${name(c)} ajouté`), ...gone.map((c) => `${name(c)} supprimé`)];
 }
 
+/** Couleurs automatiques. Leurs plages suivent les lignes insérées : elles ne sont pas comparées. */
+function compareColors(before: Workbook, a: number, after: Workbook, b: number): string[] {
+  const rules = (book: Workbook, sheet: number) =>
+    readColors(book, sheet).map(({ effect }) => ({ key: JSON.stringify(effect), name: describe({ effect }, (c) => `Colonne ${columnName(c)}`) }));
+  const { pairs, gone, come } = pairUp(rules(before, a), rules(after, b), [(x, y) => x.key === y.key, (x, y) => x.name === y.name]);
+  return [
+    ...pairs.flatMap(([x, y]) => (x.key === y.key ? [] : [`Couleur automatique modifiée : ${y.name}`])),
+    ...come.map((r) => `Couleur automatique ajoutée : ${r.name}`),
+    ...gone.map((r) => `Couleur automatique supprimée : ${r.name}`),
+  ];
+}
+
 function compareBoards(before: Workbook, a: number, after: Workbook, b: number): string[] {
   const [old, now] = [readBoard(before, a)?.blocks ?? [], readBoard(after, b)?.blocks ?? []];
   const name = (book: Workbook, block: Block) => `${BLOCKS[block.kind]}${block.kind === "texte" && !block.title ? "" : ` « ${blockTitle(book, block)} »`}`;
@@ -166,7 +179,7 @@ export function compareBooks(before: Workbook, after: Workbook): SheetChange[] {
     else {
       const renamed = was.name === sheet.name ? [] : [`Avant, cette feuille s'appelait « ${was.name} »`];
       const boards = isBoard(before, was.index) || isBoard(after, sheet.index);
-      add(sheet.name, [...renamed, ...(boards ? compareBoards : compareSheets)(before, was.index, after, sheet.index), ...compareCharts(before, was.index, after, sheet.index)]);
+      add(sheet.name, [...renamed, ...(boards ? compareBoards : compareSheets)(before, was.index, after, sheet.index), ...compareCharts(before, was.index, after, sheet.index), ...compareColors(before, was.index, after, sheet.index)]);
     }
   }
   for (const sheet of old) if (!now.some((s) => s.sheet_id === sheet.sheet_id)) add(sheet.name, ["Feuille supprimée"]);

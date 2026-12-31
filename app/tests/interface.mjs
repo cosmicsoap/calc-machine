@@ -1091,6 +1091,67 @@ await test("table : importer un fichier met à jour les lignes", async (page, t)
   assert.equal(await cell(page, 2, 2).textContent(), "999");
 });
 
+await test("couleurs automatiques : ajouter, modifier, supprimer, barres", async (page, t) => {
+  const { type, go, k, menu } = t;
+  // Couleur du fond d'une cellule, près de son bord droit.
+  const fill = async (column, row) => {
+    await page.waitForTimeout(80);
+    return page.evaluate(([x, y]) => {
+      const c = document.querySelector("#grid canvas, canvas#grid");
+      const s = c.width / c.getBoundingClientRect().width;
+      return [...c.getContext("2d").getImageData(x * s, y * s, 1, 1).data.slice(0, 3)].map((v) => v.toString(16).padStart(2, "0")).join("");
+    }, [46 + column * 90 - 5, 24 + row * 25 - 5]);
+  };
+  await type("A1", "Poste", "Dev", "Chef", "Pilote");
+  await type("B1", "Décision", "Écarté", "", "Écarté");
+  await type("C1", "Note", "10", "-5", "20");
+  await go("B2");
+  await menu("Format", "Couleurs automatiques…");
+  assert.match(await page.textContent("#message-body"), /Aucune règle/);
+  await page.click("#message button[value=add]");
+  await page.waitForSelector("#color-range");
+  assert.equal(await page.inputValue("#color-range"), "A2:C1004");
+  assert.equal(await page.inputValue("#color-value"), "Écarté");
+  assert.match(await page.locator("#color-column option:checked").textContent(), /selon Décision \(B\)/);
+  await page.click(".color-look[aria-label=Gris]");
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/couleur.png` });
+  await page.click("#message button.primary");
+  await page.waitForTimeout(100);
+  assert.deepEqual([await fill(1, 2), await fill(3, 4), await fill(1, 3)], ["e8eaed", "e8eaed", "ffffff"]);
+  // La règle suit les changements, et une erreur garde la fenêtre ouverte.
+  await type("B3", "Écarté");
+  assert.equal(await fill(1, 3), "e8eaed");
+  await go("C2");
+  await menu("Format", "Couleurs automatiques…");
+  await page.click("#message button[value=add]");
+  await page.selectOption("#color-column", "");
+  await page.selectOption("#color-condition", "plus");
+  await page.fill("#color-value", "abc");
+  await page.click("#message button.primary");
+  await page.waitForFunction(() => /nombre ou une date/.test(document.querySelector(".form-error")?.textContent));
+  await page.fill("#color-range", "C2:C4");
+  await page.selectOption("#color-condition", "barres");
+  await page.click("#message button.primary");
+  await page.waitForTimeout(100);
+  await menu("Format", "Couleurs automatiques…");
+  assert.equal(await page.locator(".color-rules li").count(), 2);
+  assert.match(await page.locator(".color-rules li").nth(1).textContent(), /Décision \(B\) est « Écarté »/);
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/couleurs.png` });
+  await page.locator(".color-rules li").nth(1).locator("button[value=edit]").click();
+  await page.waitForSelector("#color-value");
+  await page.fill("#color-value", "Autre");
+  await page.click("#message button.primary");
+  await page.waitForSelector(".color-rules");
+  assert.equal(await fill(1, 2), "ffffff");
+  await page.locator(".color-rules li").nth(1).locator("button[value=delete]").click();
+  await page.waitForFunction(() => document.querySelectorAll(".color-rules li").length === 1);
+  await page.keyboard.press("Escape");
+  await page.click("#grid", { position: { x: 700, y: 400 } });
+  await k.press("Control+z");
+  await k.press("Control+z");
+  assert.equal(await fill(1, 2), "e8eaed");
+});
+
 await test("liens : survol, ouverture, ajout, effacement", async (page, t) => {
   const { type, go, k, content, shown, menu } = t;
   const opened = () => page.evaluate(() => window.__url ?? null);

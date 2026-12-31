@@ -242,3 +242,36 @@ fn garde_les_liens() {
     assert!(liens.contains("https://exemple.fr/offre"), "{liens}");
     assert!(liens.contains("https://exemple.org"), "{liens}");
 }
+
+#[test]
+fn garde_les_couleurs_automatiques() {
+    use ironcalc_base::cf_types::{CfRule, CfRuleInput};
+    use ironcalc_base::types::Dxf;
+    let mut m = Model::new_empty("t", "fr", "UTC", "fr").unwrap();
+    let formule = "=ET(ESTNUM($B2);$B2>=AUJOURDHUI();$B2<=AUJOURDHUI()+7)";
+    m.add_conditional_formatting(
+        0,
+        "A2:D90",
+        CfRuleInput::Formula {
+            formula: formule.into(),
+            format: Dxf::default(),
+            stop_if_true: false,
+        },
+    )
+    .unwrap();
+    let excel = cm_io_xlsx::exporter(&m.to_bytes()).unwrap();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&excel)).unwrap();
+    let mut xml = String::new();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("xl/worksheets/sheet1.xml").unwrap(),
+        &mut xml,
+    )
+    .unwrap();
+    // Excel attend les noms anglais des fonctions.
+    assert!(xml.contains("AND(ISNUMBER($B2),"), "{xml}");
+    let relu = cm_io_xlsx::importer(&excel, "relu", "UTC").unwrap();
+    let m = Model::from_bytes(&relu.octets, "fr").unwrap();
+    let regle = &m.workbook.worksheets[0].conditional_formatting[0];
+    assert_eq!(regle.range, "A2:D90");
+    assert!(matches!(&regle.cf_rule, CfRule::Formula { formula, .. } if formula.contains("$B2")));
+}

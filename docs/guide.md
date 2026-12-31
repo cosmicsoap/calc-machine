@@ -205,6 +205,18 @@ L'aperçu suit vos choix. Le résultat se met à jour quand les données changen
 - La police de base est **Lexend**, comme dans Typing Machine.
 - **Affichage > Thème** passe en mode sombre. **Garder la grille blanche** n'assombrit que le reste de la fenêtre.
 
+### Couleurs automatiques
+
+**Format > Couleurs automatiques…** (ou un clic droit sur une cellule) colore les cellules selon ce qu'elles contiennent, et suit leurs changements.
+
+- Placez-vous d'abord sur une cellule qui a la valeur à repérer, par exemple « Écarté » : la fenêtre propose aussitôt de colorer **toute la ligne** quand cette colonne vaut « Écarté ». Choisissez une couleur, puis **Ajouter**.
+- La condition peut porter sur un texte, un nombre, une cellule vide, un doublon ou une date : date passée, aujourd'hui, dans les 7 prochains jours, plus vieille que 30 jours…
+- **Chaque cellule** compare les cellules une à une, et propose aussi un **dégradé** ou des **barres** selon la valeur.
+- Une formule permet le reste. Écrivez-la pour la première cellule de la plage : `=$B2>$C2`.
+- Quand deux règles touchent la même cellule, celle du haut de la liste l'emporte.
+
+Les règles des fichiers Excel sont reprises, et gardées à l'export.
+
 ## Feuilles et classeurs
 
 - Les feuilles sont dans le panneau de gauche. **+** en ajoute une, un **double-clic** sur son nom la renomme, et **⋮** montre les autres actions.

@@ -22,12 +22,14 @@ import { filterPanel } from "./feuilles/filtre";
 import { Grid, type Hit } from "./feuilles/grille";
 import { layOut } from "./feuilles/impression";
 import { SheetPanel } from "./feuilles/panneau";
+import { askRule, askRules, type RuleAnswer } from "./feuilles/couleurs";
 import { askLink, LinkTip } from "./feuilles/lien";
 import { askPdfOptions } from "./feuilles/pdf";
 import type { ChartZone } from "./feuilles/trace-graphique";
 import { Editor } from "./feuilles/saisie";
 import * as files from "./fichiers";
 import { addChart, deleteChart, type ChartSettings } from "./graphiques";
+import { buildRule, removeColor, saveColor } from "./couleurs";
 import { group } from "./groupe";
 import { canOpenUrl, locate, type CellLink } from "./liens";
 import { choices, copyLists, forgetDeleted, parseSource, pasteLists, removeLists, setList, sourceName, sourceOf, type Source } from "./listes";
@@ -817,6 +819,46 @@ async function editList() {
   grid.change(() => setList(book(), sheet, selection, source, strict.checked));
 }
 
+// --- Couleurs automatiques ------------------------------------------------------------------------
+
+/** Lignes gardées sous un tableau : ce qu'on y ajoute sera coloré aussi. */
+const SPARE_ROWS = 1000;
+
+/** Première règle proposée : tout le tableau, selon la colonne et la valeur de la cellule active. */
+function firstRule(): RuleAnswer {
+  const { sheet, selection: s } = grid;
+  const { row, column } = grid.cursor;
+  const look = { fill: "#fbd9d6", ink: "#8c1d18", bold: false, strike: false };
+  const several = s.r1 !== s.r2 || s.c1 !== s.c2;
+  const table = tableRange(book(), sheet, s, { row, column });
+  const range = { ...table, r1: guessHeader(book(), sheet, table) ? table.r1 + 1 : table.r1 };
+  const wholeRows = !several && range.c2 > range.c1;
+  if (!several || s.r2 === LAST_ROW) range.r2 = Math.min(LAST_ROW, range.r2 + SPARE_ROWS);
+  const value = row >= range.r1 ? book().getFormattedCellValue(sheet, row, column) : "";
+  return { range, effect: { kind: "style", column: wholeRows ? column : null, when: "egal", values: [value], look } };
+}
+
+async function editColors() {
+  if (!editor.commit()) return;
+  const { sheet } = grid;
+  for (;;) {
+    const answer = await askRules(ask, book(), sheet);
+    if (!answer) return;
+    if (answer.action === "delete") {
+      grid.change(() => removeColor(book(), sheet, answer.rule.index));
+      continue;
+    }
+    const rule = answer.action === "edit" ? answer.rule : null;
+    if (rule?.effect.kind === "autre") continue;
+    const chosen = await askRule(ask, book(), sheet, rule ? { range: rule.ranges[0], effect: rule.effect as RuleAnswer["effect"] } : firstRule(), !!rule);
+    if (!chosen) continue;
+    const built = buildRule(chosen.range, chosen.effect);
+    if (typeof built !== "string") grid.change(() => saveColor(book(), sheet, chosen.range, built, rule?.index));
+    // Un ajout se voit tout de suite ; plusieurs règles se relisent dans la liste.
+    if (!rule) return;
+  }
+}
+
 // --- Liens ----------------------------------------------------------------------------------------
 
 function followLink(link: CellLink) {
@@ -1380,6 +1422,7 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       { label: "Tableau croisé…", action: () => void newPivot() },
       { label: "Somme", action: sum },
       ...linkItems().slice(-1),
+      { label: "Couleurs automatiques…", action: () => void editColors() },
       { label: "Liste déroulante…", action: () => void editList() },
     ],
   },
@@ -1413,6 +1456,7 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       { label: "Bordures", submenu: borderItems() },
       { label: isMerged() ? "Séparer les cellules" : "Fusionner les cellules", action: () => void merge() },
       SEP,
+      { label: "Couleurs automatiques…", action: () => void editColors() },
       { label: "Retirer la couleur de remplissage", action: () => setStyle("fill.color", "") },
       { label: "Effacer la mise en forme", shortcut: "⌘\\", action: clearFormat },
     ],

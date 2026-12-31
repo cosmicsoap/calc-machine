@@ -3,6 +3,7 @@
 // lignes insérées et l'annulation. Format décrit dans
 // crates/cm-io-xlsx/src/listes.rs, qui les lit et les écrit dans les .xlsx.
 
+import { keepColors } from "./couleurs";
 import { readCharts } from "./graphiques";
 import { LAST_ROW, parseRange, rangeName, type Range, type Workbook } from "./moteur";
 
@@ -201,6 +202,7 @@ export function forgetDeleted(book: Workbook, sheet: number, deleted: Range) {
   const inside = readLists(book, sheet).filter((l) => l.ranges.every((r) => !subtract(r, deleted).length));
   const charts = readCharts(book, sheet).filter((c) => c.data?.sheet === sheet && c.data.ranges.every((r) => !subtract(r, deleted).length));
   for (const { index } of [...inside, ...charts].sort((a, b) => b.index - a.index)) book.deleteConditionalFormatting(sheet, index);
+  keepColors(book, sheet, deleted);
 }
 
 /** Lit « A2:A9 », « Listes!A2:A9 » ou « 'Mes listes'!A:A ». */

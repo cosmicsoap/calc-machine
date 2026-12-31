@@ -317,7 +317,7 @@ export function cellInput(book: Workbook, table: Table, column: Column, row: num
 
 export const splitChoices = (text: string) => [...new Set(text.split(",").map((v) => v.trim()).filter(Boolean))];
 
-function parseNumber(text: string): number | null {
+export function parseNumber(text: string): number | null {
   const bare = text.replace(/[\s\u00a0\u202f€$]/g, "").replace(/[−–]/, "-");
   const m = /^(-?)(\d*)(?:[.,](\d+))?(%?)$/.exec(bare);
   if (!m || !(m[2] || m[3])) return null;
