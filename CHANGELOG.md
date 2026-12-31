@@ -1,5 +1,8 @@
 ## 31 décembre 2026
 
+- **Tableaux croisés** : **Données > Tableau croisé…** résume un tableau ou une table par catégorie et par mois, en sommes, moyennes, nombres ou parts, sans formule.
+- **Tableaux de bord** : **Insertion > Tableau de bord** réunit sur une page des tableaux croisés, des graphiques, des chiffres, des listes et des textes, toujours à jour.
+- **Historique des versions** : **Fichier > Historique des versions…** montre ce qui a changé depuis chaque version, permet d'y revenir et d'en garder sous un nom.
 - **Fichiers joints** : une colonne de table peut garder des documents avec chaque ligne.
 - **Importer dans une table** : un fichier Excel, CSV ou .calc met à jour les lignes déjà là et ajoute les autres.
 - **Liens vers plusieurs lignes** entre deux tables, avec le total ou la liste de leurs valeurs dans une formule.

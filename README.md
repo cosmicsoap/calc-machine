@@ -12,6 +12,8 @@ pour Mac, Windows et Linux.
 - `app/src-tauri` : application Tauri 2
 - `app/src` : interface TypeScript sans framework ; `moteur.ts` est le seul module qui parle à IronCalc
 - `app/src/tables.ts` et `app/src/tables/` : tables typées. Une table est une feuille ordinaire du moteur ; ses réglages sont dans une règle conditionnelle sans effet (`cm.table`) en A1
+- `app/src/analyse.ts` et `app/src/bord/` : tableaux croisés et tableaux de bord. Un tableau de bord est une feuille vide ; ses blocs sont dans une règle sans effet (`cm.bord`) en A1, et ne deviennent des cellules qu'à l'export
+- `app/src/comparer.ts` et `app/src/feuilles/historique.ts` : historique des versions ; les copies sont faites par `crates/cm-fichier/src/sauvegardes.rs`
 - `app/tests` : tests d'interface
 
 Les versions Rust et npm d'IronCalc doivent rester identiques : elles

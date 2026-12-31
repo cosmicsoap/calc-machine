@@ -13,7 +13,8 @@ import { checkForUpdates } from "./commun/updates";
 import * as docs from "./documents";
 import { askChart } from "./feuilles/graphique";
 import { FindBar } from "./feuilles/chercher";
-import { askBackup } from "./feuilles/copies";
+import { askBackups } from "./feuilles/copies";
+import { askHistory } from "./feuilles/historique";
 import { askCsvExport, askCsvOptions } from "./feuilles/csv";
 import { filterPanel } from "./feuilles/filtre";
 import { Grid, type Hit } from "./feuilles/grille";
@@ -39,6 +40,10 @@ import {
   type Range,
   readWorkbook,
 } from "./moteur";
+import { createBoard, newBlock, saveBlock, withBoardsWritten } from "./analyse";
+import { askBlock } from "./bord/fenetre";
+import { BoardView } from "./bord/vue";
+import { nameVersion } from "./sauvegardes";
 import { change as groupChange, tableFromRange } from "./tables";
 import { parseShown } from "./graphiques";
 import { askName } from "./tables/fenetres";
@@ -141,17 +146,37 @@ const tableView: TableView = new TableView($("table-view"), {
     }
   },
 });
-editor.elsewhere = tableView;
+
+const boardView: BoardView = new BoardView($("board-view"), {
+  book,
+  change: (action) => {
+    grid.change(action);
+    refresh();
+  },
+  ask: (...args) => ask(...args),
+  hover: showChartTip,
+  open: (sheet, row) => {
+    book().setSelectedSheet(sheet);
+    refresh();
+    tableView.openRow(row);
+  },
+});
+
+/** Vue affichée à la place de la grille, s'il y en a une. */
+const special = () => (boardView.shown ? boardView : tableView.shown ? tableView : null);
 
 /** Affiche le classeur et la feuille ouverts. */
 function refresh() {
   grid.show(book(), docs.activeDoc().zoom);
-  const wasTable = tableView.shown;
+  const before = special();
   tableView.show();
+  boardView.show();
+  editor.elsewhere = special();
+  $("chart-tip").hidden = true;
   // Le clavier suit ce qui est affiché.
   const active = document.activeElement;
-  if (tableView.shown !== wasTable && (!active || active === document.body || active === editor.cell || active.closest("#table-view"))) editor.focus();
-  if (tableView.shown && finder.shown) finder.close();
+  if (special() !== before && (!active || active === document.body || active === editor.cell || active.closest("#table-view, #board-view"))) editor.focus();
+  if (special() && finder.shown) finder.close();
   panel.render();
   editor.update();
   updateToolbar();
@@ -289,7 +314,7 @@ async function exportExcel() {
   const path = await files.askExport(doc.name);
   if (!path) return;
   try {
-    await files.write(path, doc.workbook.toBytes());
+    await files.write(path, withBoardsWritten(doc.workbook).toBytes());
   } catch (error) {
     showError(error);
   }
@@ -304,7 +329,7 @@ async function exportCsv() {
   const path = await files.askCsv(book().getWorksheetsProperties().length > 1 ? name : docs.activeDoc().name);
   if (!path) return;
   try {
-    await files.writeCsv(path, book().toBytes(), sheet, choice.separator, choice.shown);
+    await files.writeCsv(path, withBoardsWritten(book()).toBytes(), sheet, choice.separator, choice.shown);
   } catch (error) {
     showError(error);
   }
@@ -316,7 +341,7 @@ async function exportPdf() {
   const choice = await askPdfOptions(ask, book(), grid.sheet, grid.selection);
   if (!choice) return;
   try {
-    const pages = layOut(book(), doc.name, choice.jobs, choice.options);
+    const pages = layOut(withBoardsWritten(book()), doc.name, choice.jobs, choice.options);
     if (!pages) return showError("Il n'y a rien à exporter : la feuille est vide.");
     const path = await files.askPdf(doc.name);
     if (!path) return;
@@ -334,12 +359,27 @@ async function exportPdf() {
 
 async function openBackups() {
   if (!editor.commit()) return;
+  try {
+    if ((await askBackups(ask, docs.activeDoc())) === "history") await openHistory();
+  } catch (error) {
+    showError(error);
+  }
+}
+
+async function openHistory() {
+  if (!editor.commit()) return;
   const doc = docs.activeDoc();
   try {
     await docs.save(doc);
-    const copy = await askBackup(ask, doc);
-    if (!copy) return;
-    await docs.openCopy(copy.path, `${doc.name} (${copy.label})`);
+    const choice = await askHistory(ask, doc);
+    if (!choice) return;
+    if (choice.action === "settings") return await openBackups();
+    if (choice.action === "open") await docs.openCopy(choice.path, `${doc.name} (${choice.label})`);
+    else {
+      // L'état actuel reste dans l'historique : on peut toujours y revenir.
+      await nameVersion(doc.path, `Avant le retour à la version « ${choice.label} »`);
+      await docs.restore(doc, choice.path);
+    }
     refresh();
   } catch (error) {
     showError(error);
@@ -954,6 +994,37 @@ function newTable() {
   editor.focus();
 }
 
+function newBoard() {
+  if (!editor.commit()) return;
+  grid.change(() => groupChange(book(), () => createBoard(book(), "Tableau de bord")));
+  refresh();
+  editor.focus();
+}
+
+/** Résume le tableau de la cellule active, ou la table affichée. */
+async function newPivot() {
+  if (!editor.commit()) return;
+  if (boardView.shown) return boardView.add("croise");
+  const { sheet } = grid;
+  const table = tableView.shown ? tableView.source : undefined;
+  let cells: { sheet: number; range: Range } | undefined;
+  if (!table) {
+    const range = tableRange(book(), sheet, grid.selection, grid.cursor);
+    if (range.r2 <= range.r1) return showError("Placez-vous dans un tableau d'au moins deux lignes.");
+    cells = { sheet, range };
+  }
+  const chosen = await askBlock(ask, book(), newBlock("croise", table), sheet, cells);
+  if (!chosen) return;
+  grid.change(() =>
+    groupChange(book(), () => {
+      const board = createBoard(book(), "Tableau croisé");
+      saveBlock(book(), board, chosen.block, chosen.cells);
+    }),
+  );
+  refresh();
+  editor.focus();
+}
+
 /** Copie le tableau autour de la cellule active dans une nouvelle table. */
 async function toTable() {
   if (!editor.commit()) return;
@@ -1149,6 +1220,7 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       { label: "Exporter en PDF…", shortcut: "⌘P", action: () => void exportPdf() },
       { label: "Exporter la feuille en CSV…", action: () => void exportCsv() },
       SEP,
+      { label: "Historique des versions…", action: () => void openHistory() },
       { label: "Sauvegardes de sécurité…", action: () => void openBackups() },
       SEP,
       { label: "Fermer le classeur", shortcut: "⌘W", action: () => (guide.shown ? closeGuide() : void closeDoc()) },
@@ -1215,7 +1287,10 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       SEP,
       { label: "Feuille", action: () => panel.add() },
       { label: "Table", action: () => newTable() },
+      { label: "Tableau de bord", action: newBoard },
+      SEP,
       { label: "Graphique…", action: () => void newChart() },
+      { label: "Tableau croisé…", action: () => void newPivot() },
       { label: "Somme", action: sum },
       { label: "Liste déroulante…", action: () => void editList() },
     ],
@@ -1266,6 +1341,7 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       { label: "Appliquer de nouveau le filtre", disabled: !grid.filter?.columns.size, action: () => refilter() },
       SEP,
       { label: "Liste déroulante…", action: () => void editList() },
+      { label: "Tableau croisé…", action: () => void newPivot() },
       { label: "Créer une table avec ce tableau…", action: () => void toTable() },
     ],
   },
@@ -1290,13 +1366,16 @@ const WITH_GUIDE = ["Nouveau classeur", "Ouvrir…", "Fermer le classeur", "Feui
 const withGuide = (items: MenuItem[]) =>
   items.map((item) => (item.separator || WITH_GUIDE.includes(item.label ?? "") ? item : { ...item, submenu: undefined, disabled: true }));
 
-/** Menus d'une table : les siens, et ce qui vaut pour tout le classeur. */
-const WITH_TABLE = ["Feuilles du classeur", "Thème", "Annuler", "Rétablir", "Feuille", "Table"];
-function tableMenu(label: string, items: MenuItem[]): MenuItem[] {
-  const own = tableView.menus(label);
+/** Menus d'une table ou d'un tableau de bord : les siens, et ce qui vaut pour tout le classeur. */
+const WITH_TABLE = ["Feuilles du classeur", "Thème", "Annuler", "Rétablir", "Feuille", "Table", "Tableau de bord", "Tableau croisé…"];
+function tableMenu(view: { menus: (name: string) => MenuItem[] | null }, label: string, items: MenuItem[]): MenuItem[] {
+  const own = view.menus(label);
   if (!own && label !== "Affichage") return items;
-  const shared = items.filter((item) => WITH_TABLE.includes(item.label ?? ""));
-  return own && shared.length ? (label === "Insertion" ? [...own, SEP, ...shared] : [...shared, SEP, ...own]) : (own ?? shared);
+  const has = (item: MenuItem) => own?.some((o) => `${o.label}…` === item.label);
+  const shared = items.filter((item) => WITH_TABLE.includes(item.label ?? "") && !has(item));
+  // Un menu vide ne s'ouvrirait pas.
+  if (own && !own.length && !shared.length) return [{ label: "Rien à régler ici", disabled: true }];
+  return own && shared.length ? (label === "Insertion" ? [...own, SEP, ...shared] : [...shared, ...(own.length ? [SEP, ...own] : [])]) : (own ?? shared);
 }
 
 function showShortcuts() {
@@ -1309,7 +1388,8 @@ setupMenubar(
     ...menu,
     items: () => {
       if (!editor.commit()) return [];
-      if (tableView.shown && !guide.shown) return tableMenu(menu.label, menu.items());
+      const view = special();
+      if (view && !guide.shown) return tableMenu(view, menu.label, [...menu.items()]);
       return guide.shown && menu.label !== "Aide" ? withGuide(menu.items()) : menu.items();
     },
   })),
@@ -1381,6 +1461,7 @@ $("sheet-add").addEventListener("click", () =>
   popup($("sheet-add"), [
     { label: "Feuille", detail: "Une page libre, pour écrire et calculer où vous voulez", action: () => panel.add() },
     { label: "Table", detail: "Une liste à suivre : contacts, livres, dépenses, tâches", action: () => newTable() },
+    { label: "Tableau de bord", detail: "Des totaux, des graphiques et des listes réunis sur une page", action: newBoard },
   ]),
 );
 $("panel-hide").addEventListener("click", () => showPanel(false));
@@ -1405,7 +1486,7 @@ document.addEventListener("keydown", (e) => {
   if (guide.shown) delete everywhere.s;
   // Sans quoi le navigateur imprimerait la fenêtre.
   everywhere.p = () => (guide.shown ? undefined : void exportPdf());
-  if (!guide.shown) everywhere.f = () => (tableView.shown ? tableView.focusSearch() : void (editor.commit() && finder.open()));
+  if (!guide.shown) everywhere.f = () => (boardView.shown ? undefined : tableView.shown ? tableView.focusSearch() : void (editor.commit() && finder.open()));
   const inGrid: Record<string, () => void> = {
     z: () => undo(e.shiftKey),
     y: () => undo(true),
@@ -1416,9 +1497,9 @@ document.addEventListener("keydown", (e) => {
     "\\": clearFormat,
   };
   if (e.shiftKey) inGrid.l = toggleFilter;
-  if (tableView.shown) for (const k of Object.keys(inGrid)) if (k !== "z" && k !== "y") delete inGrid[k];
+  if (special()) for (const k of Object.keys(inGrid)) if (k !== "z" && k !== "y") delete inGrid[k];
   let action = everywhere[key];
-  if (!action && !editor.editing && !inOther && !guide.shown) action = key === "x" && e.shiftKey && !tableView.shown ? () => toggle("font.strike") : inGrid[key];
+  if (!action && !editor.editing && !inOther && !guide.shown) action = key === "x" && e.shiftKey && !special() ? () => toggle("font.strike") : inGrid[key];
   if (!action) return;
   e.preventDefault();
   closeMenus();

@@ -4,6 +4,7 @@
 import { ICONS } from "../commun/icons";
 import { SEP, popup, type MenuItem } from "../commun/menus";
 import type { Workbook } from "../moteur";
+import { isBoard } from "../analyse";
 import { change as group, deleteTable, duplicateTable, isTable, newTable, renameTable } from "../tables";
 
 interface PanelEvents {
@@ -49,7 +50,7 @@ export class SheetPanel {
           row.dataset.sheet = String(index);
           const icon = document.createElement("span");
           icon.className = "tab-icon";
-          icon.innerHTML = isTable(book, index) ? ICONS.records : ICONS.table;
+          icon.innerHTML = isTable(book, index) ? ICONS.records : isBoard(book, index) ? ICONS.board : ICONS.table;
           const title = document.createElement("span");
           title.className = "tab-title";
           title.textContent = name;

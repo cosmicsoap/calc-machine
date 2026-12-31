@@ -66,6 +66,15 @@
           return args.dossier || "/moi/Documents/Calc machine/Sauvegardes";
         case "lister_sauvegardes":
           return window.__copies ?? [];
+        case "nommer_version": {
+          const path = `/copies/${args.nom}.calc`;
+          files.set(path, files.get(args.copie ?? args.chemin));
+          (window.__copies ??= []).unshift({ jour: "2026-12-17", heure: "18:05", nom: args.nom, chemin: path, taille: 2048 });
+          return;
+        }
+        case "oublier_version":
+          window.__copies = window.__copies.filter((c) => c.chemin !== args.copie);
+          return;
         case "nouveau_brouillon":
           return `/brouillons/${++drafts}.calc`;
         case "retirer_brouillon":

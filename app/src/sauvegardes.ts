@@ -7,6 +7,10 @@ import { open } from "@tauri-apps/plugin-dialog";
 export interface Backup {
   /** AAAA-MM-JJ */
   jour: string;
+  /** HH:MM, vide si elle n'est pas connue. */
+  heure: string;
+  /** Nom donné à la version, sinon vide. */
+  nom: string;
   chemin: string;
   taille: number;
 }
@@ -36,6 +40,10 @@ export async function chooseFolder() {
 export const folderPath = () => invoke<string>("dossier_sauvegardes", { dossier: folder() });
 export const showFolder = () => invoke<void>("montrer_sauvegardes", { dossier: folder() });
 export const listBackups = (path: string) => invoke<Backup[]>("lister_sauvegardes", { dossier: folder(), chemin: path });
+
+/** Garde une version sous un nom : `copy`, ou le classeur enregistré. */
+export const nameVersion = (path: string, name: string, copy?: string) => invoke<void>("nommer_version", { dossier: folder(), chemin: path, copie: copy ?? null, nom: name });
+export const dropVersion = (path: string, copy: string) => invoke<void>("oublier_version", { dossier: folder(), chemin: path, copie: copy });
 
 /** « Aujourd'hui », « Hier », « Jeudi 17 décembre 2026 ». */
 export function dayLabel(day: string, now = new Date()) {

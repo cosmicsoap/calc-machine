@@ -11,6 +11,7 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const server = await preview({ root: here(".."), preview: { port: 4179, strictPort: true } });
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
 const only = process.argv[2];
+const { IMAGES } = process.env;
 let failures = 0;
 
 async function test(name, run) {
@@ -370,34 +371,65 @@ await test("PDF : pages, titres répétés, sélection", async (page, { go, k, m
   assert.ok(part.largeur > part.hauteur);
 });
 
-await test("sauvegardes de sécurité : copies, dossier, réglage", async (page, { type, saved, k, shown, menu }) => {
+await test("sauvegardes : versions, comparaison, retour, dossier et réglage", async (page, { type, saved, k, shown, menu }) => {
+  const history = () => menu("Fichier", "Historique des versions…").then(() => page.waitForSelector(".history-form"));
   const backups = () => menu("Fichier", "Sauvegardes de sécurité…").then(() => page.waitForSelector(".backups-form"));
-  await type("A1", "avant");
+  const press = async (label) => {
+    await page.locator("#message button", { hasText: label }).click();
+    await page.waitForTimeout(80);
+  };
+  await type("A1", "avant", "reste");
   await saved();
   assert.equal(await page.evaluate(() => window.__backups), undefined); // pas pour un brouillon
-  await backups();
-  assert.match(await page.textContent(".backups-list"), /pas encore de nom/);
-  await page.click("#message button.primary");
+  await history();
+  assert.match(await page.textContent(".history-detail"), /pas encore de nom/);
+  assert.ok(await page.locator('#message-buttons [value="restore"]').isDisabled());
+  await press("Fermer");
   await page.evaluate(() => (window.__dialog = "/moi/Budget.calc"));
   await k.press("Control+s");
   await page.waitForFunction(() => document.querySelector("#file-name").textContent === "Budget");
   assert.equal(await page.evaluate(() => window.__backups), "");
   await page.evaluate(() => {
     window.__files.set("/copies/Budget.calc", window.__files.get("/moi/Budget.calc"));
-    window.__copies = [{ jour: "2026-12-17", chemin: "/copies/Budget.calc", taille: 20480 }];
+    window.__copies = [{ jour: "2026-12-17", heure: "10:42", nom: "", chemin: "/copies/Budget.calc", taille: 20480 }];
   });
   await type("A1", "après");
+  await type("B2", "12");
   await saved();
-  await backups();
-  assert.match(await page.textContent(".backups-list"), /Jeudi 17 décembre 202620 Ko/);
-  await page.evaluate(() => (window.__dialog = "/Volumes/Clé été"));
-  await page.locator("#message button", { hasText: "Changer de dossier" }).click();
-  await page.waitForFunction(() => document.querySelector(".backups-folder").textContent.includes("Clé été"));
-  await page.locator("#message button", { hasText: "Ouvrir une copie" }).click();
-  await page.waitForFunction(() => document.querySelector("#file-name").textContent === "Budget (jeudi 17 décembre 2026)");
+  await history();
+  assert.match(await page.textContent(".history-list"), /Jeudi 17 décembre 202610 h 4220 Ko/);
+  await page.waitForSelector(".history-detail h4");
+  assert.deepEqual(await page.locator(".history-detail li").allTextContents(), ["A1 : « avant » → « après »", "B2 : vide → « 12 »"]);
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/versions.png` });
+  await press("Ouvrir une copie");
+  await page.waitForFunction(() => document.querySelector("#file-name").textContent === "Budget (jeudi 17 décembre 2026 à 10 h 42)");
   assert.equal(await shown("A1"), "avant");
   await page.locator(".doc-tab", { hasText: /^Budget×$/ }).click();
   assert.equal(await shown("A1"), "après");
+  // Garder une version, puis revenir à l'ancienne.
+  await history();
+  await page.fill("#history-name", "Bonne version");
+  await page.press("#history-name", "Enter");
+  await page.waitForSelector(".history-list .named");
+  await page.waitForFunction(() => /Aucune différence/.test(document.querySelector(".history-detail").textContent));
+  await page.locator(".history-list li", { hasText: "10 h 42" }).click();
+  await page.waitForSelector(".history-detail h4");
+  await press("Revenir à cette version");
+  assert.equal(await page.textContent("#file-name"), "Budget");
+  assert.equal(await shown("A1"), "avant");
+  assert.equal(await shown("A2"), "reste");
+  await saved();
+  await history();
+  await page.waitForSelector(".history-detail button");
+  assert.match(await page.textContent(".history-list"), /Avant le retour à la version « jeudi 17 décembre 2026 à 10 h 42 ».*Bonne version/);
+  await press("Supprimer cette version");
+  assert.equal(await page.locator(".history-list .named").count(), 1);
+  // Réglages.
+  await press("Réglages");
+  await page.evaluate(() => (window.__dialog = "/Volumes/Clé été"));
+  await press("Changer de dossier");
+  await page.waitForFunction(() => document.querySelector(".backups-folder").textContent.includes("Clé été"));
+  await press("Fermer");
   await page.evaluate(() => (window.__backupFails = true));
   await type("A2", "x");
   await page.waitForFunction(() => /sans copie/.test(document.querySelector("#save-status").textContent));
@@ -1102,6 +1134,94 @@ await test("table : choix, date et case", async (page, t) => {
     await page.waitForTimeout(80);
     await shot("fiches");
   }
+});
+
+await test("tableau de bord : tableau croisé, chiffre, graphique et liste", async (page, t) => {
+  const { k, menu, type, shown } = t;
+  const ok = async () => {
+    await page.click("#message-buttons .primary");
+    await page.waitForTimeout(80);
+  };
+  await type("A1", "Poste", "Courses", "Loisirs", "Courses");
+  await type("B1", "Mois", "Janvier", "Janvier", "Février");
+  await type("C1", "Montant", "40", "15", "60");
+  await t.go("B2");
+  // Un tableau croisé depuis les cellules.
+  await menu("Données", "Tableau croisé…");
+  assert.equal(await page.inputValue("#block-cells"), "A1:C4");
+  await page.selectOption("#block-column select", { label: "Mois" });
+  assert.match(await page.textContent(".tb-preview"), /Total/);
+  await ok();
+  const rows = (n = 0) => page.locator(".tb-card").nth(n).locator("tr").evaluateAll((l) => l.map((r) => [...r.children].map((c) => c.textContent).join("|")));
+  assert.deepEqual(await rows(), ["Poste|Janvier|Février|Total", "Courses|40|60|100", "Loisirs|15||15", "Total|55|60|115"]);
+  assert.equal(await page.textContent(".tb-card h3"), "Montant par poste et mois");
+  assert.equal(await page.locator(".tab-row.active .tab-title").textContent(), "Tableau croisé");
+  const add = async (kind) => {
+    await page.click(".tb-add");
+    await page.locator(".menu-item", { has: page.locator(`.label:text-is("${kind}")`) }).click();
+  };
+  // Il se met à jour avec la feuille.
+  await page.locator(".tab-row", { hasText: "Feuil1" }).click();
+  await type("C2", "100");
+  await page.locator(".tab-row", { hasText: "Tableau croisé" }).click();
+  assert.equal((await rows())[1], "Courses|100|60|160");
+  await add("Chiffre");
+  await page.fill("#block-title", "Dépensé");
+  await page.press("#block-title", "Enter");
+  await page.waitForTimeout(80);
+  assert.equal(await page.locator(".tb-card .tb-figure strong").textContent(), "175");
+  await add("Graphique");
+  await ok();
+  await add("Texte");
+  await page.fill("#block-text", "Penser au loyer");
+  await ok();
+  assert.equal(await page.locator(".tb-card").count(), 4);
+  // Survol du graphique.
+  const box = await page.locator(".tb-card .tb-chart").boundingBox();
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.6);
+  assert.match(await page.textContent("#chart-tip"), /Courses.*160/);
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/bord.png` });
+  await page.mouse.move(5, 5);
+  // Déplacer, annuler, supprimer.
+  const act = async (n, ...labels) => {
+    await page.locator(".tb-card").nth(n).locator(".tb-more").click();
+    for (const label of labels) await page.locator(".menu-item:visible", { has: page.locator(`.label:text-is("${label}")`) }).last().click();
+  };
+  await act(1, "Placer avant");
+  assert.equal(await page.locator(".tb-card h3").first().textContent(), "Dépensé");
+  await k.press("Control+z");
+  assert.equal(await page.locator(".tb-card h3").first().textContent(), "Montant par poste et mois");
+  await act(3, "Supprimer");
+  assert.equal(await page.locator(".tb-card").count(), 3);
+  await act(0, "Modifier…");
+  await page.selectOption("#block-share", "ligne");
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/bloc.png` });
+  await ok();
+  assert.match((await rows())[1], /^Courses\|62,5/);
+  // Les menus de la feuille ne s'appliquent pas ici.
+  await page.locator(".menubar-item", { hasText: "Format" }).click();
+  assert.equal(await page.locator(".menu-item:visible").count(), 1);
+  await k.press("Escape");
+  await page.locator(".tab-row", { hasText: "Feuil1" }).click();
+  assert.equal(await shown("C2"), "100");
+});
+
+await test("tableau de bord : liste d'une table et fiche", async (page, t) => {
+  await withTables(page, t);
+  await page.click("#sheet-add");
+  await page.locator(".menu-item", { hasText: "réunis sur une page" }).click();
+  await page.click(".tb-add");
+  await page.locator(".menu-item", { has: page.locator('.label:text-is("Liste de lignes")') }).click();
+  await page.selectOption("#block-source", { label: "Clients" });
+  await page.click("#message-buttons .primary");
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/liste.png` });
+  await page.locator(".tb-card .tb-list tbody tr").nth(1).click();
+  assert.equal(await page.textContent(".tv-card h2"), "Martin");
+  // Un tableau croisé depuis la table.
+  await t.menu("Données", "Tableau croisé…");
+  await page.click("#message-buttons .primary");
+  await page.waitForSelector(".tb-card .tb-table");
+  assert.ok((await page.locator(".tb-card .tb-table tr").count()) > 2);
 });
 
 await browser.close();

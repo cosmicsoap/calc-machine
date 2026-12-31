@@ -111,13 +111,30 @@ const chartRule = (id: number, chart: Place & Omit<ChartSettings, "data">) =>
   ]);
 const cellName = ({ row, column }: Place) => rangeName({ r1: row, r2: row, c1: column, c2: column });
 
-/** À appeler dans `group` : plusieurs règles changent. */
-export function addChart(book: Workbook, sheet: number, chart: Place & ChartSettings) {
+/** Pose un repère sur des cellules : il les suit quand on insère des lignes. */
+export function trackData(book: Workbook, sheet: number, ranges: Range[]): number {
   let id = 1;
   for (let s = 0; s < sheetCount(book); s++) {
     for (const kind of ["graphique", "donnees"] as const) for (const r of rules(book, s, kind)) id = Math.max(id, r.numbers[0] + 1);
   }
-  book.addConditionalFormatting(chart.data.sheet, chart.data.ranges.map(rangeName).join(" "), rule(['"cm.donnees"', id]));
+  book.addConditionalFormatting(sheet, ranges.map(rangeName).join(" "), rule(['"cm.donnees"', id]));
+  return id;
+}
+
+export const dataRanges = (book: Workbook, id: number) => findData(book, id, 0);
+
+/** Retire les repères qui ne servent ni à un graphique ni à `used`. */
+export function untrackData(book: Workbook, used: Set<number>) {
+  const kept = new Set(used);
+  for (let s = 0; s < sheetCount(book); s++) for (const r of rules(book, s, "graphique")) kept.add(r.numbers[0]);
+  for (let s = 0; s < sheetCount(book); s++) {
+    for (const r of rules(book, s, "donnees").sort((a, b) => b.index - a.index)) if (!kept.has(r.numbers[0])) book.deleteConditionalFormatting(s, r.index);
+  }
+}
+
+/** À appeler dans `group` : plusieurs règles changent. */
+export function addChart(book: Workbook, sheet: number, chart: Place & ChartSettings) {
+  const id = trackData(book, chart.data.sheet, chart.data.ranges);
   book.addConditionalFormatting(sheet, cellName(chart), chartRule(id, chart));
 }
 

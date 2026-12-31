@@ -85,33 +85,41 @@ export interface Table {
 
 type Meta = Pick<Table, "id" | "nextId" | "columns" | "views">;
 
-const MARK = '"cm.table"';
+const MARK = "cm.table";
 /** Excel refuse les textes plus longs dans une formule. */
 const CHUNK = 250;
 
-const readMeta = (formula: string): Meta =>
-  JSON.parse([...formula.slice(formula.indexOf(MARK) + MARK.length).matchAll(/"((?:[^"]|"")*)"/g)].map((m) => m[1].replace(/""/g, '"')).join(""));
-
-function writeRule({ id, nextId, columns, views }: Meta) {
-  const text = [...JSON.stringify({ id, nextId, columns, views })];
+/** Réglages JSON rangés dans une règle conditionnelle sans effet. */
+export function jsonRule(mark: string, value: unknown) {
+  const text = [...JSON.stringify(value)];
   const parts: string[] = [];
   for (let i = 0; i < text.length; i += CHUNK) parts.push(`"${text.slice(i, i + CHUNK).join("").replace(/"/g, '""')}"`);
-  return { type: "Formula" as const, formula: `=ET(FAUX;${MARK};${parts.join(";")})`, format: {}, stop_if_true: false };
+  return { type: "Formula" as const, formula: `=ET(FAUX;"${mark}";${parts.join(";")})`, format: {}, stop_if_true: false };
 }
 
-export function readTable(book: Workbook, sheet: number): Table | null {
+export function readJson<T>(book: Workbook, sheet: number, mark: string): { index: number; value: T } | null {
+  const quoted = `"${mark}"`;
   for (const { index, cf_rule } of book.getConditionalFormattingList(sheet)) {
-    if (cf_rule.type !== "Formula" || !cf_rule.formula.includes(MARK)) continue;
-    const { name } = book.getWorksheetsProperties()[sheet];
-    return { ...readMeta(cf_rule.formula), sheet, index, name, rows: Math.max(0, Number(book.getCellContent(sheet, 1, 1)) - 1 || 0) };
+    if (cf_rule.type !== "Formula" || !cf_rule.formula.includes(quoted)) continue;
+    const rest = cf_rule.formula.slice(cf_rule.formula.indexOf(quoted) + quoted.length);
+    return { index, value: JSON.parse([...rest.matchAll(/"((?:[^"]|"")*)"/g)].map((m) => m[1].replace(/""/g, '"')).join("")) as T };
   }
   return null;
+}
+
+const writeRule = ({ id, nextId, columns, views }: Meta) => jsonRule(MARK, { id, nextId, columns, views });
+
+export function readTable(book: Workbook, sheet: number): Table | null {
+  const rule = readJson<Meta>(book, sheet, MARK);
+  if (!rule) return null;
+  const { name } = book.getWorksheetsProperties()[sheet];
+  return { ...rule.value, sheet, index: rule.index, name, rows: Math.max(0, Number(book.getCellContent(sheet, 1, 1)) - 1 || 0) };
 }
 
 export const readTables = (book: Workbook): Table[] => book.getWorksheetsProperties().flatMap((_, sheet) => readTable(book, sheet) ?? []);
 
 export const isTable = (book: Workbook, sheet: number) =>
-  book.getConditionalFormattingList(sheet).some(({ cf_rule }) => cf_rule.type === "Formula" && cf_rule.formula.includes(MARK));
+  book.getConditionalFormattingList(sheet).some(({ cf_rule }) => cf_rule.type === "Formula" && cf_rule.formula.includes(`"${MARK}"`));
 
 /** Enregistre les colonnes et les vues d'une table. */
 export const writeTable = (book: Workbook, table: Table) => book.updateConditionalFormatting(table.sheet, table.index, "A1", writeRule(table));
@@ -916,10 +924,14 @@ export function columnTotal(book: Workbook, table: Table, column: Column, rows: 
     if (typeof n === "number") (total += n), (found = true);
   }
   if (!found) return "";
-  const format = column.format ?? "general";
+  return formatNumber(total, column.format ?? "general");
+}
+
+/** Écrit un nombre avec les formats courants. */
+export function formatNumber(n: number, format: string): string {
   const percent = format.includes("%");
-  const digits = /0\.(0+)/.exec(format)?.[1].length ?? 0;
-  const text = (percent ? total * 100 : total).toLocaleString("fr-FR", { minimumFractionDigits: digits, maximumFractionDigits: digits || (format === "general" ? 6 : 0) });
+  const digits = /0[.,](0+)/.exec(format)?.[1].length ?? 0;
+  const text = (percent ? n * 100 : n).toLocaleString("fr-FR", { minimumFractionDigits: digits, maximumFractionDigits: digits || (/^general$/i.test(format) ? 6 : 0) });
   return text + (percent ? " %" : format.includes("€") ? " €" : "");
 }
 

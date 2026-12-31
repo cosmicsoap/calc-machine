@@ -101,6 +101,15 @@ export async function openCopy(path: string, name: string) {
   changed(doc);
 }
 
+/** Remplace le contenu du classeur par celui d'une de ses versions. */
+export async function restore(doc: Doc, path: string) {
+  const { bytes } = await files.read(path);
+  const old = doc.workbook;
+  doc.workbook = readWorkbook(bytes);
+  old.free();
+  changed(doc);
+}
+
 /** Vide l'historique d'annulation, après des ajustements faits à l'ouverture. */
 export function clearHistory(doc: Doc = active) {
   const old = doc.workbook;

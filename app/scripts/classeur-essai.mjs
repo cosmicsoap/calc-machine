@@ -14,7 +14,7 @@ const target = resolve(process.argv[2] ?? "Essai Calc machine.calc");
 await init({ module_or_path: readFileSync(here("../node_modules/@ironcalc/wasm/wasm_bg.wasm")) });
 const server = await createServer({ root: here(".."), server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", optimizeDeps: { noDiscovery: true }, logLevel: "error" });
 const load = (path) => server.ssrLoadModule(path);
-const [{ newWorkbook }, tables, { setList }, { addChart }, { group }] = await Promise.all(["/src/moteur.ts", "/src/tables.ts", "/src/listes.ts", "/src/graphiques.ts", "/src/groupe.ts"].map(load));
+const [{ newWorkbook }, tables, { setList }, { addChart }, { group }, analyse] = await Promise.all(["/src/moteur.ts", "/src/tables.ts", "/src/listes.ts", "/src/graphiques.ts", "/src/groupe.ts", "/src/analyse.ts"].map(load));
 
 const book = newWorkbook("Essai Calc machine");
 const letter = (c) => String.fromCharCode(64 + c);
@@ -60,6 +60,13 @@ const STEPS = [
   ["Fichiers joints", "Entretiens", "Double-clique dans la colonne Documents et choisis un PDF.", "Son nom s'affiche. Double-clique encore pour l'ouvrir."],
   ["Importer", "Entreprises", "Données > Importer un fichier dans cette table…, avec « Entreprises à importer.csv ».", "2 lignes mises à jour et 1 ajoutée sont annoncées."],
   ["Copier une liste", "Contacts", "Tire vers le bas le petit carré de la case C25.", "Les nouvelles cases ont aussi leur flèche."],
+  ["Tableau de bord", "Tableau de bord", "Change un montant dans Dépenses, puis reviens dans Tableau de bord.", "Le total, le tableau et les graphiques ont changé."],
+  ["Tableau de bord", "Tableau de bord", "Bouton ⋮ du graphique, puis Modifier…, et choisis un autre type.", "L'aperçu change tout de suite, puis le bloc."],
+  ["Tableau de bord", "Tableau de bord", "Ajoute un bloc « Liste de lignes » avec la vue « À relancer ».", "Un clic sur une ligne ouvre sa fiche."],
+  ["Tableau croisé", "Dépenses", "Données > Tableau croisé…, avec Personne en lignes et Poste en colonnes.", "Une page s'ajoute avec les totaux de chacun."],
+  ["Tableau croisé", "Contacts", "Données > Tableau croisé…, avec Ville en lignes et Groupe en colonnes.", "Il marche aussi sur une feuille ordinaire."],
+  ["Versions", "Toutes", "Fichier > Historique des versions…, écris un nom, puis Garder la version actuelle.", "Elle apparaît dans la liste, avec son nom."],
+  ["Versions", "Toutes", "Change une case, rouvre l'historique et choisis cette version, puis Revenir à cette version.", "Le changement est décrit à droite, puis la case retrouve sa valeur."],
   ["PDF", "Budget", "⌘P, puis Exporter.", "Le PDF montre le tableau et les graphiques."],
   ["Excel", "Toutes", "Fichier > Exporter en Excel, puis ouvre le fichier.", "Feuilles, listes et graphiques sont là."],
 ];
@@ -186,6 +193,40 @@ const report = sheet("Bilan", [150, 130, 40], [["Statut", "Candidatures"], ...ST
 style(report, 7, 1, 1, 2, { "font.b": "true" });
 style(report, 8, 2, 1, 1, { num_fmt: '#,##0.00" €"' });
 addChart(book, report, { ...chart, row: 1, column: 4, dx: 0, dy: 5, w: 460, h: 270, type: "barres", title: "Candidatures par statut", data: { sheet: report, ranges: [{ r1: 1, c1: 1, r2: 6, c2: 2 }] } });
+
+// --- Dépenses et tableau de bord ---------------------------------------------------------------------
+
+const POSTS = ["Courses", "Loisirs", "Transports", "Maison", "Santé"];
+group(book, () => {
+  tables.createTable(
+    book,
+    "Dépenses",
+    [
+      { name: "Achat", type: "texte" },
+      { name: "Date", type: "date" },
+      { name: "Poste", type: "choix", options: POSTS },
+      { name: "Montant", type: "nombre", format: '#,##0.00" €"' },
+      { name: "Personne", type: "choix", options: ["Alix", "Sam"] },
+    ],
+    [
+      ["Supermarché", "03/09/2026", 0, "84,20", 0], ["Cinéma", "12/09/2026", 1, "22", 1], ["Train", "18/09/2026", 2, "47,50", 0], ["Lampe", "26/09/2026", 3, "39,90", 1],
+      ["Marché", "04/10/2026", 0, "31,60", 1], ["Concert", "10/10/2026", 1, "56", 0], ["Pharmacie", "15/10/2026", 4, "18,40", 1], ["Essence", "21/10/2026", 2, "62,10", 1],
+      ["Supermarché", "07/11/2026", 0, "97,35", 0], ["Peinture", "14/11/2026", 3, "73,80", 0], ["Livre", "19/11/2026", 1, "19,90", 1], ["Dentiste", "27/11/2026", 4, "45", 0],
+      ["Marché", "05/12/2026", 0, "42,70", 1], ["Train", "11/12/2026", 2, "88", 0], ["Restaurant", "19/12/2026", 1, "64,50", 1], ["Rideaux", "22/12/2026", 3, "58,30", 1],
+    ].map((row) => [row[0], row[1], POSTS[row[2]], row[3], ["Alix", "Sam"][row[4]]]),
+  );
+  const source = { table: find("Dépenses").id };
+  const key = (name) => String(id("Dépenses", name));
+  const sum = [{ fn: "somme", key: key("Montant") }];
+  const board = analyse.createBoard(book, "Tableau de bord");
+  const add = (kind, settings) => analyse.saveBlock(book, board, { ...analyse.newBlock(kind, source), values: sum, ...settings });
+  add("chiffre", { title: "Total dépensé" });
+  add("chiffre", { title: "Dépense moyenne", values: [{ fn: "moyenne", key: key("Montant") }] });
+  add("texte", { title: "À quoi sert cette page", text: "Elle résume la table Dépenses. Rien n'est à recopier : change une dépense, et tout suit.", source: undefined });
+  add("croise", { rows: [{ key: key("Poste") }], column: { key: key("Date"), by: "mois" } });
+  add("graphique", { rows: [{ key: key("Date"), by: "mois" }], column: { key: key("Personne") }, chart: "empilees", title: "Dépenses par mois et par personne" });
+  add("graphique", { rows: [{ key: key("Poste") }], chart: "anneau", title: "Répartition par poste" });
+});
 
 // ----------------------------------------------------------------------------------------------------
 

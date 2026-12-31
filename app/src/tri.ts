@@ -215,7 +215,10 @@ export function readFilter(book: Workbook, sheet: number): SheetFilter | null {
 }
 
 /** Plage du filtre, avec les lignes ajoutées juste en dessous. */
-export function grownRange(book: Workbook, sheet: number, { range }: SheetFilter): Range {
+export const grownRange = (book: Workbook, sheet: number, { range }: SheetFilter): Range => growDown(book, sheet, range);
+
+/** Plage et lignes remplies qui la suivent. */
+export function growDown(book: Workbook, sheet: number, range: Range): Range {
   const rows = new Set<number>();
   for (let c = range.c1; c <= range.c2; c++) for (const r of filledRows(book, sheet, c)) if (r > range.r2) rows.add(r);
   let { r2 } = range;

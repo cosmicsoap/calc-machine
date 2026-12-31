@@ -197,6 +197,8 @@ pub fn run() {
             sauvegardes::dossier_sauvegardes,
             sauvegardes::lister_sauvegardes,
             sauvegardes::montrer_sauvegardes,
+            sauvegardes::nommer_version,
+            sauvegardes::oublier_version,
         ])
         .run(tauri::generate_context!())
         .expect("Calc machine n'a pas pu démarrer");

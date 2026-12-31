@@ -92,19 +92,23 @@ pub struct Copie {
 }
 
 /// Copie Excel rangée dans un classeur `.calc` : elle garde en plus les réglages
-/// des tables (règles « cm.table »), qui ne serviraient à rien dans Excel.
+/// des tables et des tableaux de bord (règles « cm.table », « cm.bord »), qui ne serviraient à rien dans Excel.
 pub fn exporter_copie(octets: &[u8]) -> Result<Copie, Erreur> {
     convertir(octets, true)
 }
 
 fn convertir(octets: &[u8], garder: bool) -> Result<Copie, Erreur> {
     let mut modele = Model::from_bytes(octets, "fr").map_err(Erreur::Ecriture)?;
-    let graphiques = graphiques::extraire(&mut modele);
+    let graphiques = graphiques::extraire(&mut modele, garder);
     let validations = listes::extraire(&mut modele)?;
     let mut tables = Vec::new();
     for f in &mut modele.workbook.worksheets {
         f.conditional_formatting.retain(|r| {
-            let Some((_, textes)) = listes::arguments(&r.cf_rule, "cm.table") else {
+            // Tables, et tableaux de bord, écrits en cellules par l'interface.
+            let Some((_, textes)) = ["cm.table", "cm.bord"]
+                .iter()
+                .find_map(|repere| listes::arguments(&r.cf_rule, repere))
+            else {
                 return true;
             };
             tables.push(textes.concat());

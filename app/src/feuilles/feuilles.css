@@ -681,31 +681,6 @@ body.guide-on #sheet-list,
   font-weight: 500;
 }
 
-#message-body .backups-list {
-  max-height: 240px;
-  margin: 0 0 12px;
-  padding: 0;
-  overflow-y: auto;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  list-style: none;
-}
-
-.backups-list li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 6px 10px;
-}
-
-.backups-list li + li {
-  border-top: 1px solid var(--line);
-}
-
-.backups-date {
-  flex: 1;
-}
-
 .backups-size,
 .backups-empty,
 .backups-folder {
@@ -726,6 +701,7 @@ body.guide-on #sheet-list,
   gap: 8px;
 }
 
+.history-form button.small,
 .backups-form button.small {
   padding: 4px 12px;
   border: 1px solid var(--line);
@@ -735,6 +711,116 @@ body.guide-on #sheet-list,
   font: inherit;
   font-size: 13px;
   cursor: pointer;
+}
+
+/* Historique des versions. */
+#message-body > .history-form {
+  width: min(720px, 86vw);
+  max-width: none;
+}
+
+.history-name {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.history-name[hidden] {
+  display: none;
+}
+
+.history-name input {
+  flex: 1;
+}
+
+.history-panes {
+  display: flex;
+  height: min(380px, 50vh);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+#message-body .history-list {
+  flex: none;
+  width: 40%;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+  list-style: none;
+}
+
+.history-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+
+.history-list .history-day {
+  padding-top: 10px;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.history-list [role="option"] {
+  cursor: pointer;
+}
+
+.history-list [role="option"]:hover {
+  background: var(--hover);
+}
+
+.history-list [aria-selected="true"] {
+  background: var(--active);
+  color: var(--active-ink);
+}
+
+.history-list .named > :first-child {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.history-list .backups-size {
+  flex: none;
+  font-size: 13px;
+}
+
+.history-detail {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 16px;
+  overflow-y: auto;
+}
+
+.history-detail h3,
+.history-detail h4 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.history-detail h4 {
+  margin: 12px 0 4px;
+  font-size: 14px;
+}
+
+#message-body .history-detail ul {
+  margin: 0 0 10px;
+  padding-left: 18px;
+}
+
+.history-detail li {
+  margin: 3px 0;
+  overflow-wrap: anywhere;
+}
+
+#message-buttons button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .pdf-form select {

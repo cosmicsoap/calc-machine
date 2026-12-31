@@ -167,6 +167,28 @@ Dans une feuille, une colonne s'écrit avec le nom de sa table : `=SOMME(Facture
 
 À l'export Excel, une table devient une feuille ordinaire, avec ses valeurs et ses formules.
 
+## Tableaux croisés et tableaux de bord
+
+### Tableau croisé
+
+Un tableau croisé répond à des questions comme « combien ai-je dépensé par poste et par mois ? » sans écrire de formule. Placez-vous dans un tableau ou dans une table, puis **Données > Tableau croisé…** :
+
+- **Lignes** et **Colonnes** : ce qui sert à regrouper, par exemple le poste et la date. Une date se regroupe par jour, mois, trimestre ou année.
+- **Calculs** : somme, moyenne, nombre de lignes, valeur la plus petite ou la plus grande, nombre de valeurs différentes. Trois au plus.
+- **Montrer** : les valeurs, ou leur part du total, de la ligne ou de la colonne.
+
+L'aperçu suit vos choix. Le résultat se met à jour quand les données changent, et compte les lignes ajoutées juste sous le tableau.
+
+### Tableau de bord
+
+**Insertion > Tableau de bord** crée une page où réunir des **blocs** : tableaux croisés, graphiques, chiffres en grand, listes de lignes et textes. Chaque bloc lit une table, une de ses vues ou les cellules d'une feuille.
+
+- **⋮** modifie un bloc, change sa largeur, le déplace, le duplique ou le supprime. Un double-clic ouvre aussi ses réglages.
+- Dans une liste, un clic sur une ligne ouvre sa fiche.
+- Pour ne résumer que certaines lignes d'une table, filtrez-les dans une vue, puis choisissez cette vue dans **À résumer**.
+
+À l'export Excel ou PDF, les blocs sont écrits l'un sous l'autre, avec leurs valeurs du moment.
+
 ## Mise en forme
 
 - La barre d'outils donne le gras (⌘B), l'italique (⌘I), le souligné (⌘U), la police, la taille, les couleurs, les bordures, la fusion de cellules, l'alignement et le retour à la ligne.
@@ -184,13 +206,19 @@ Dans une feuille, une colonne s'écrit avec le nom de sa table : `=SOMME(Facture
 
 Calc machine **enregistre tout seul**, moins d'une seconde après chaque modification. Un classeur sans nom est gardé comme brouillon sur votre ordinateur. **Fichier > Enregistrer** (⌘S) lui donne un nom et un dossier, au format **.calc**.
 
+### Historique des versions
+
+Comme tout s'enregistre au fur et à mesure, Calc machine garde aussi des **versions** de chaque classeur qui a un nom : toutes les dix minutes environ pour les deux derniers jours, puis une par jour pendant deux semaines, puis une par mois pendant un an. Au-delà de 10 Mo, une seule par jour.
+
+**Fichier > Historique des versions…** les montre. Pour celle que vous choisissez, vous voyez ce qui a changé depuis : cellules, lignes, colonnes, feuilles.
+
+- **Revenir à cette version** remplace le contenu du classeur. L'état actuel est d'abord gardé dans l'historique, pour pouvoir y revenir.
+- **Ouvrir une copie** l'affiche comme un nouveau classeur, à côté de l'original, pour en recopier quelques cellules.
+- **Garder la version actuelle** lui donne un nom, par exemple « Avant les travaux ». Elle reste jusqu'à ce que vous la supprimiez.
+
 ### Sauvegardes de sécurité
 
-Comme tout s'enregistre au fur et à mesure, Calc machine garde aussi **une copie par jour** de chaque classeur qui a un nom. Si des lignes ont disparu ou qu'un classeur a été effacé par erreur, vous retrouvez son état d'un jour précédent. On garde les 14 derniers jours, puis un jour par mois pendant un an.
-
-**Fichier > Sauvegardes de sécurité…** montre les copies du classeur ouvert. **Ouvrir une copie** l'affiche comme un nouveau classeur, à côté de l'original : enregistrez-la sous un autre nom, ou recopiez-en les cellules voulues.
-
-Les copies sont de vrais fichiers .calc, rangés dans **Documents/Calc machine/Sauvegardes**, un dossier par classeur. Choisissez un autre disque ou une clé USB pour vous protéger aussi d'une panne de l'ordinateur, ou décochez la case pour ne plus en faire.
+**Fichier > Sauvegardes de sécurité…** règle où vont ces versions. Ce sont de vrais fichiers .calc, rangés dans **Documents/Calc machine/Sauvegardes**, un dossier par classeur. Choisissez un autre disque ou une clé USB pour vous protéger aussi d'une panne de l'ordinateur, ou décochez la case pour ne plus en faire.
 
 ## Fichiers Excel
 

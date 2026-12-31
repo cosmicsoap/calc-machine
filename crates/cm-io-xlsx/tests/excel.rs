@@ -117,25 +117,32 @@ fn exporte_les_listes_longues_ou_avec_virgules() {
     assert_eq!(regles(&relu.octets, 1)[0].0, "A1:A2");
 }
 
-/// Les réglages d'une table restent dans la copie d'un classeur `.calc`, pas
-/// dans un export.
+/// Les réglages d'une table ou d'un tableau de bord restent dans la copie d'un
+/// classeur `.calc`, pas dans un export.
 #[test]
 fn garde_les_tables_dans_la_copie() {
     let mut m = Model::new_empty("t", "fr", "UTC", "fr").unwrap();
     let texte = "{\"\"nom\"\":\"\"é\"\"}".repeat(20);
-    m.add_conditional_formatting(
-        0,
-        "A1",
-        ironcalc_base::cf_types::CfRuleInput::Formula {
-            formula: format!("=ET(FAUX;\"cm.table\";\"{texte}\")"),
-            format: Default::default(),
-            stop_if_true: false,
-        },
-    )
-    .unwrap();
+    for (plage, suite) in [
+        ("A1", format!("\"cm.table\";\"{texte}\"")),
+        ("A1", format!("\"cm.bord\";\"{texte}\"")),
+        ("B2:C9", "\"cm.donnees\";7".into()),
+    ] {
+        m.add_conditional_formatting(
+            0,
+            plage,
+            ironcalc_base::cf_types::CfRuleInput::Formula {
+                formula: format!("=ET(FAUX;{suite})"),
+                format: Default::default(),
+                stop_if_true: false,
+            },
+        )
+        .unwrap();
+    }
     let relire = |excel: Vec<u8>| cm_io_xlsx::importer(&excel, "relu", "UTC").unwrap().octets;
     let copie = relire(cm_io_xlsx::exporter_copie(&m.to_bytes()).unwrap().octets);
     assert!(regles(&copie, 0)[0].1.contains(&texte));
+    assert_eq!(regles(&copie, 0).len(), 3);
     assert_eq!(regles(&copie, 0), regles(&m.to_bytes(), 0));
     let export = relire(cm_io_xlsx::exporter(&m.to_bytes()).unwrap());
     assert!(regles(&export, 0).is_empty());

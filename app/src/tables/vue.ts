@@ -1165,6 +1165,18 @@ export class TableView {
     return list;
   }
 
+  /** Table et vue affichées, pour les résumer. */
+  get source() {
+    const { id, views } = this.table!;
+    const view = this.view;
+    return { table: id, ...(view === views[0] ? {} : { view: view.id }) };
+  }
+
+  /** Ouvre la fiche d'une ligne de la table affichée. */
+  openRow(row: number) {
+    if (this.table && row <= this.table.rows + 1) this.goTo(this.table, row);
+  }
+
   /** Affiche une ligne d'une autre table, ou de celle-ci, dans sa fiche. */
   private goTo(table: Table, row: number) {
     this.commit();

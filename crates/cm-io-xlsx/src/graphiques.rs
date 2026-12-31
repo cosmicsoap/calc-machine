@@ -105,7 +105,16 @@ pub fn reprendre(contenu: &[u8], modele: &mut Model) -> Result<usize, Erreur> {
         .enumerate()
         .map(|(i, f)| (f.name.to_lowercase(), i as u32))
         .collect();
-    let mut id = 0;
+    // La copie d'un .calc garde les repères des tableaux de bord : à éviter.
+    let premier = modele
+        .workbook
+        .worksheets
+        .iter()
+        .flat_map(|f| &f.conditional_formatting)
+        .filter_map(|r| arguments(&r.cf_rule, "cm.donnees")?.0.first().copied())
+        .max()
+        .unwrap_or(0);
+    let mut id = premier;
     for (nom, chemin) in feuilles(&mut archive)? {
         let Some(&feuille) = index.get(&nom.to_lowercase()) else {
             continue;
@@ -169,7 +178,7 @@ pub fn reprendre(contenu: &[u8], modele: &mut Model) -> Result<usize, Erreur> {
             }
         }
     }
-    Ok(id)
+    Ok(id - premier)
 }
 
 /// Cellule où le graphique est posé, puis décalage et taille en pixels.
@@ -375,8 +384,16 @@ pub struct Graphique {
     donnees: (usize, String, Vec<Plage>),
 }
 
-/// Retire du classeur les règles des graphiques, à écrire ensuite avec [`ecrire`].
-pub fn extraire(modele: &mut Model) -> Vec<Graphique> {
+/// Retire du classeur les règles des graphiques, à écrire ensuite avec
+/// [`ecrire`]. `garder` : laisse les repères des tableaux de bord.
+pub fn extraire(modele: &mut Model, garder: bool) -> Vec<Graphique> {
+    let dessines: HashSet<usize> = modele
+        .workbook
+        .worksheets
+        .iter()
+        .flat_map(|f| &f.conditional_formatting)
+        .filter_map(|r| arguments(&r.cf_rule, "cm.graphique")?.0.first().copied())
+        .collect();
     let mut donnees: Vec<(usize, usize, String, Vec<Plage>)> = Vec::new();
     let mut trouves = Vec::new();
     for (i, f) in modele.workbook.worksheets.iter_mut().enumerate() {
@@ -384,10 +401,11 @@ pub fn extraire(modele: &mut Model) -> Vec<Graphique> {
         f.conditional_formatting.retain(|r| {
             let plages = || -> Vec<Plage> { r.range.split(' ').filter_map(lire_plage).collect() };
             if let Some((nombres, _)) = arguments(&r.cf_rule, "cm.donnees") {
-                if let Some(&id) = nombres.first() {
-                    donnees.push((id, i, nom.clone(), plages()));
-                }
-                return false;
+                let Some(&id) = nombres.first() else {
+                    return false;
+                };
+                donnees.push((id, i, nom.clone(), plages()));
+                return garder && !dessines.contains(&id);
             }
             if let Some((nombres, textes)) = arguments(&r.cf_rule, "cm.graphique") {
                 if let (Some(&ancre), &[id, dx, dy, w, h, drapeaux, ..]) =

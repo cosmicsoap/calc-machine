@@ -1,5 +1,6 @@
-//! Sauvegardes de sécurité : une copie par jour de chaque classeur, dans un
-//! dossier à part.
+//! Sauvegardes de sécurité et historique des versions : une copie par jour de
+//! chaque classeur, celles des dernières heures et celles à qui on a donné un
+//! nom, dans un dossier à part.
 //!
 //! ```text
 //! <dossier des sauvegardes>/
@@ -7,11 +8,16 @@
 //!     origine.txt              chemin du classeur
 //!     2026-12-17/Budget.calc   copie du jour, remplacée au fil de la journée
 //!     2026-12-16/Budget.calc
+//!     heures/2026-12-17 10h42/Budget.calc         copie que celle du jour a remplacée
+//!     versions/2026-12-17 10h42m07/Budget.calc    version gardée sous un nom
+//!     versions/2026-12-17 10h42m07/nom.txt
 //! ```
 //!
 //! L'application enregistre toute seule : avant d'écrire sur un classeur d'un
 //! jour précédent, son dernier état est donc gardé à la date de ce jour-là. On
-//! garde les 14 derniers jours, puis un jour par mois pendant un an.
+//! garde les 14 derniers jours, puis un jour par mois pendant un an. Les copies
+//! des heures ne sont gardées que pour les deux derniers jours, et pas pour les
+//! gros classeurs. Une version nommée reste jusqu'à ce qu'on la supprime.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -26,18 +32,29 @@ const MOIS: usize = 12;
 /// Délai entre deux copies d'un même jour.
 const DELAI: Duration = Duration::from_secs(10 * 60);
 
+/// Copies des heures : au plus autant, et pour un classeur de cette taille.
+const HEURES: usize = 40;
+const TAILLE_HEURES: u64 = 10 * 1024 * 1024;
+const FICHIER_NOM: &str = "nom.txt";
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Copie {
     /// AAAA-MM-JJ
     pub jour: String,
+    /// HH:MM, vide si elle n'est pas connue.
+    pub heure: String,
+    /// Nom donné à la version, vide pour les autres copies.
+    pub nom: String,
     pub chemin: PathBuf,
     pub taille: u64,
 }
 
+fn date(moment: SystemTime, format: &str) -> String {
+    DateTime::<Local>::from(moment).format(format).to_string()
+}
+
 fn jour(moment: SystemTime) -> String {
-    DateTime::<Local>::from(moment)
-        .format("%Y-%m-%d")
-        .to_string()
+    date(moment, "%Y-%m-%d")
 }
 
 /// Forme AAAA-MM-JJ, seule autorisée pour effacer un dossier.
@@ -45,6 +62,22 @@ fn est_un_jour(nom: &str) -> bool {
     nom.len() == 10
         && nom.bytes().enumerate().all(|(i, c)| match i {
             4 | 7 => c == b'-',
+            _ => c.is_ascii_digit(),
+        })
+}
+
+/// « 2026-12-17 10h42 » ou « 2026-12-17 10h42m07 », seuls dossiers effacés dans
+/// `heures` et `versions`.
+fn est_un_moment(nom: &str) -> bool {
+    let (Some(jour), Some(heure)) = (nom.get(..10), nom.get(10..)) else {
+        return false;
+    };
+    est_un_jour(jour)
+        && matches!(heure.len(), 6 | 9)
+        && heure.bytes().enumerate().all(|(i, c)| match i {
+            0 => c == b' ',
+            3 => c == b'h',
+            6 => c == b'm',
             _ => c.is_ascii_digit(),
         })
 }
@@ -118,31 +151,120 @@ fn copier(racine: &Path, classeur: &Path, date: &str) -> Result<(), Erreur> {
             classeur.display()
         ),
     )?;
+    let copie = du_jour.join(classeur.file_name().unwrap_or_default());
     let provisoire = du_jour.join(".copie-en-cours");
-    std::fs::write(&provisoire, std::fs::read(classeur)?)?;
-    std::fs::rename(
-        &provisoire,
-        du_jour.join(classeur.file_name().unwrap_or_default()),
-    )?;
+    dupliquer(classeur, &provisoire)?;
+    garder_l_heure(&dossier, &copie, date);
+    std::fs::rename(&provisoire, &copie)?;
     let jours = jours(&dossier);
     let gardes = gardes(&jours);
     for j in jours.iter().filter(|j| !gardes.contains(*j)) {
         let _ = std::fs::remove_dir_all(dossier.join(j));
     }
+    let heures = dossier.join("heures");
+    for (i, moment) in moments(&heures).iter().enumerate() {
+        if i >= HEURES || !jours.iter().take(2).any(|j| moment.starts_with(j)) {
+            let _ = std::fs::remove_dir_all(heures.join(moment));
+        }
+    }
     Ok(())
 }
 
-/// Jours présents, du plus récent au plus ancien.
-fn jours(dossier: &Path) -> Vec<String> {
-    let mut jours: Vec<String> = std::fs::read_dir(dossier)
+/// Copie un fichier avec sa date, qui est l'heure de la version.
+fn dupliquer(source: &Path, copie: &Path) -> Result<(), Erreur> {
+    std::fs::write(copie, std::fs::read(source)?)?;
+    let modifie = std::fs::metadata(source)?.modified()?;
+    std::fs::File::options()
+        .write(true)
+        .open(copie)?
+        .set_modified(modifie)?;
+    Ok(())
+}
+
+/// Range la copie du jour dans `heures` avant qu'une autre la remplace. Sans
+/// gravité si c'est impossible : la nouvelle copie compte davantage.
+fn garder_l_heure(dossier: &Path, copie: &Path, du: &str) {
+    let Ok((infos, moment)) = std::fs::metadata(copie).and_then(|m| Ok((m.len(), m.modified()?)))
+    else {
+        return;
+    };
+    if infos > TAILLE_HEURES || jour(moment) != du {
+        return;
+    }
+    let heure = dossier.join("heures").join(date(moment, "%Y-%m-%d %Hh%M"));
+    if std::fs::create_dir_all(&heure).is_ok() {
+        let _ = std::fs::rename(copie, heure.join(copie.file_name().unwrap_or_default()));
+    }
+}
+
+/// Sous-dossiers dont le nom convient, du plus récent au plus ancien.
+fn dossiers(parent: &Path, convient: fn(&str) -> bool) -> Vec<String> {
+    let mut noms: Vec<String> = std::fs::read_dir(parent)
         .into_iter()
         .flatten()
         .flatten()
         .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| est_un_jour(n))
+        .filter(|n| convient(n))
         .collect();
-    jours.sort_by(|a, b| b.cmp(a));
-    jours
+    noms.sort_by(|a, b| b.cmp(a));
+    noms
+}
+
+fn jours(dossier: &Path) -> Vec<String> {
+    dossiers(dossier, est_un_jour)
+}
+
+fn moments(dossier: &Path) -> Vec<String> {
+    dossiers(dossier, est_un_moment)
+}
+
+/// Garde une version sous un nom : le classeur tel qu'il est enregistré, ou une
+/// de ses copies.
+pub fn nommer(
+    racine: &Path,
+    classeur: &Path,
+    copie: Option<&Path>,
+    nom: &str,
+) -> Result<(), Erreur> {
+    let source = match copie {
+        Some(c) if lister(racine, classeur).iter().any(|v| v.chemin == c) => c,
+        Some(_) => return Err(introuvable()),
+        None => classeur,
+    };
+    lire(source)?;
+    let versions = dossier(racine, classeur).join("versions");
+    let modifie = std::fs::metadata(source)?.modified()?;
+    // Deux versions du même instant : la seconde suivante est libre.
+    let version = (0..)
+        .map(|s| versions.join(date(modifie + Duration::from_secs(s), "%Y-%m-%d %Hh%Mm%S")))
+        .find(|d| !d.exists())
+        .unwrap_or_default();
+    std::fs::create_dir_all(&version)?;
+    dupliquer(
+        source,
+        &version.join(classeur.file_name().unwrap_or_default()),
+    )?;
+    let nom: String = nom.split_whitespace().collect::<Vec<_>>().join(" ");
+    std::fs::write(
+        version.join(FICHIER_NOM),
+        nom.chars().take(120).collect::<String>(),
+    )?;
+    Ok(())
+}
+
+/// Supprime une version nommée. Les autres copies partent toutes seules.
+pub fn oublier(racine: &Path, classeur: &Path, copie: &Path) -> Result<(), Erreur> {
+    let versions = dossier(racine, classeur).join("versions");
+    let version = moments(&versions)
+        .into_iter()
+        .map(|m| versions.join(m))
+        .find(|d| copie.parent() == Some(d))
+        .ok_or_else(introuvable)?;
+    Ok(std::fs::remove_dir_all(version)?)
+}
+
+fn introuvable() -> Erreur {
+    std::io::Error::new(std::io::ErrorKind::NotFound, "cette version n'existe plus").into()
 }
 
 /// Les 14 derniers jours, puis le dernier jour de chacun des 12 mois d'avant.
@@ -160,20 +282,38 @@ fn gardes(jours: &[String]) -> BTreeSet<String> {
 /// Copies d'un classeur, de la plus récente à la plus ancienne.
 pub fn lister(racine: &Path, classeur: &Path) -> Vec<Copie> {
     let dossier = dossier(racine, classeur);
-    jours(&dossier)
+    let fichier = classeur.file_name().unwrap_or_default();
+    let mut copies: Vec<Copie> = jours(&dossier)
         .into_iter()
-        .filter_map(|jour| {
-            let chemin = dossier
-                .join(&jour)
-                .join(classeur.file_name().unwrap_or_default());
-            let taille = std::fs::metadata(&chemin).ok()?.len();
+        .filter_map(|nom_du_jour| {
+            let chemin = dossier.join(&nom_du_jour).join(fichier);
+            let infos = std::fs::metadata(&chemin).ok()?;
+            // Une ancienne copie peut porter la date du lendemain.
+            let moment = infos.modified().ok().filter(|m| jour(*m) == nom_du_jour);
             Some(Copie {
-                jour,
+                heure: moment.map_or_else(String::new, |m| date(m, "%H:%M")),
+                jour: nom_du_jour,
+                nom: String::new(),
                 chemin,
-                taille,
+                taille: infos.len(),
             })
         })
-        .collect()
+        .collect();
+    for genre in ["heures", "versions"] {
+        let parent = dossier.join(genre);
+        copies.extend(moments(&parent).into_iter().filter_map(|m| {
+            let chemin = parent.join(&m).join(fichier);
+            Some(Copie {
+                jour: m[..10].to_string(),
+                heure: format!("{}:{}", &m[11..13], &m[14..16]),
+                nom: std::fs::read_to_string(parent.join(&m).join(FICHIER_NOM)).unwrap_or_default(),
+                taille: std::fs::metadata(&chemin).ok()?.len(),
+                chemin,
+            })
+        }));
+    }
+    copies.sort_by(|a, b| (&b.jour, &b.heure).cmp(&(&a.jour, &a.heure)));
+    copies
 }
 
 #[cfg(test)]
@@ -218,12 +358,46 @@ mod tests {
         dater(&copies[0].chemin, 700);
         apres(&racine, &f).unwrap();
         assert!(date(&copies[0]) > t);
+        // La copie remplacée reste, à son heure, si elle est du même jour.
+        let ancienne = jour(t - Duration::from_secs(640)) == jour(SystemTime::now());
+        assert_eq!(lister(&racine, &f).len(), 2 + usize::from(ancienne));
 
         // Un fichier abîmé ne remplace pas la copie du jour.
         dater(&copies[0].chemin, 700);
         std::fs::write(&f, "abîmé").unwrap();
         assert!(apres(&racine, &f).is_err());
         assert!(lire(&copies[0].chemin).is_ok());
+    }
+
+    #[test]
+    fn versions_nommees() {
+        let d = essai("versions");
+        let (racine, f) = (d.join("Sauvegardes"), d.join("Budget.calc"));
+        crate::enregistrer(&f, &classeur()).unwrap();
+        nommer(&racine, &f, None, "  Avant\nles travaux ").unwrap();
+        nommer(&racine, &f, None, "Deux").unwrap();
+        let copies = lister(&racine, &f);
+        assert_eq!(copies.len(), 2);
+        assert!(copies.iter().any(|c| c.nom == "Avant les travaux"));
+        assert_eq!(copies[0].heure.len(), 5);
+        nommer(&racine, &f, Some(&copies[0].chemin), "Trois").unwrap();
+        assert!(nommer(&racine, &f, Some(&f), "Ailleurs").is_err());
+        assert!(oublier(&racine, &f, &f).is_err());
+        oublier(&racine, &f, &copies[0].chemin).unwrap();
+        assert_eq!(lister(&racine, &f).len(), 2);
+        // Les sauvegardes du jour n'y touchent pas.
+        apres(&racine, &f).unwrap();
+        assert_eq!(lister(&racine, &f).len(), 3);
+        for (nom, bon) in [
+            ("2026-12-17 10h42", true),
+            ("2026-12-17 10h42m07", true),
+            ("2026-12-17", false),
+            ("2026-12-17 10h4", false),
+            ("..", false),
+            ("2026-12-17 é0h42", false),
+        ] {
+            assert_eq!(est_un_moment(nom), bon, "{nom}");
+        }
     }
 
     #[test]
