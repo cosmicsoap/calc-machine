@@ -210,7 +210,7 @@ Calc machine **enregistre tout seul**, moins d'une seconde après chaque modific
 
 Comme tout s'enregistre au fur et à mesure, Calc machine garde aussi des **versions** de chaque classeur qui a un nom : toutes les dix minutes environ pour les deux derniers jours, puis une par jour pendant deux semaines, puis une par mois pendant un an. Au-delà de 10 Mo, une seule par jour.
 
-**Fichier > Historique des versions…** les montre. Pour celle que vous choisissez, vous voyez ce qui a changé depuis : cellules, lignes, colonnes, feuilles.
+**Fichier > Historique des versions…** les montre. Pour celle que vous choisissez, vous voyez ce qui a changé depuis : cellules, lignes, colonnes, feuilles, graphiques et blocs de tableau de bord.
 
 - **Revenir à cette version** remplace le contenu du classeur. L'état actuel est d'abord gardé dans l'historique, pour pouvoir y revenir.
 - **Ouvrir une copie** l'affiche comme un nouveau classeur, à côté de l'original, pour en recopier quelques cellules.

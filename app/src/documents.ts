@@ -105,8 +105,13 @@ export async function openCopy(path: string, name: string) {
 export async function restore(doc: Doc, path: string) {
   const { bytes } = await files.read(path);
   const old = doc.workbook;
+  // Même feuille qu'avant, si cette version l'avait déjà.
+  const shown = old.getWorksheetsProperties()[old.getSelectedSheet()]?.sheet_id;
   doc.workbook = readWorkbook(bytes);
   old.free();
+  const sheets = doc.workbook.getWorksheetsProperties();
+  const at = sheets.findIndex((s) => s.sheet_id === shown && s.state === "visible");
+  if (at >= 0) doc.workbook.setSelectedSheet(at);
   changed(doc);
 }
 

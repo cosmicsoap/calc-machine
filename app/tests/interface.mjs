@@ -444,6 +444,31 @@ await test("sauvegardes : versions, comparaison, retour, dossier et réglage", a
   assert.equal(await page.evaluate(() => window.__backups), undefined);
 });
 
+await test("revenir à une version garde la feuille affichée", async (page, { type, saved, k, menu, shown }) => {
+  await menu("Insertion", "Feuille");
+  await type("A1", "avant");
+  await page.evaluate(() => (window.__dialog = "/moi/Budget.calc"));
+  await k.press("Control+s");
+  await page.waitForFunction(() => document.querySelector("#file-name").textContent === "Budget");
+  await page.evaluate(() => {
+    window.__files.set("/copies/Budget.calc", window.__files.get("/moi/Budget.calc"));
+    window.__copies = [{ jour: "2026-12-17", heure: "10:42", nom: "", chemin: "/copies/Budget.calc", taille: 20480 }];
+  });
+  await type("A1", "après");
+  await saved();
+  await menu("Fichier", "Historique des versions…");
+  await page.waitForSelector(".history-detail h4");
+  await page.locator("#message button", { hasText: "Revenir à cette version" }).click();
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator(".tab-row.active .tab-title").textContent(), "Feuil2");
+  assert.equal(await shown("A1"), "avant");
+  // Export Excel : un message dit où est le fichier.
+  await page.evaluate(() => (window.__dialog = "/moi/Copie"));
+  await menu("Fichier", "Exporter en Excel (.xlsx)…");
+  await page.waitForFunction(() => /Fichier Excel enregistré/.test(document.querySelector("#message-title").textContent));
+  assert.match(await page.textContent("#message-body"), /Copie\.xlsx/);
+});
+
 await test("un échec d'enregistrement se voit", async (page, { type }) => {
   await page.evaluate(() => (window.__fail = true));
   await type("A1", "x");
@@ -637,7 +662,11 @@ await test("tri : accents, titres gardés, une seule annulation", async (page, {
 await test("filtre : valeurs, condition, lignes masquées protégées", async (page, { k, go, menu, shown }) => {
   await fill(page, k, go);
   await go("B2");
-  await k.press("Control+Shift+l");
+  const lit = () => page.getAttribute('#toolbar [data-action="filter"]', "aria-pressed");
+  for (const on of ["true", "false", "true"]) {
+    await k.press("Control+Shift+l");
+    assert.equal(await lit(), on);
+  }
   await filterButton(page, 2);
   assert.deepEqual(await page.locator(".filter-list label").allTextContents(), ["Lyon", "Nantes", "Paris"]);
   await page.fill(".filter-search", "par");
@@ -1171,6 +1200,22 @@ await test("tableau de bord : tableau croisé, chiffre, graphique et liste", asy
     await page.click(".tb-add");
     await page.locator(".menu-item", { has: page.locator(`.label:text-is("${kind}")`) }).click();
   };
+  // Petite fenêtre : les boutons restent visibles.
+  await page.setViewportSize({ width: 800, height: 460 });
+  await page.locator(".tb-card").first().locator(".tb-more").click();
+  await page.locator(".menu-item:visible", { has: page.locator('.label:text-is("Modifier…")') }).click();
+  const seen = await page.locator("#message-buttons .primary").evaluate((b) => {
+    const box = b.getBoundingClientRect();
+    return box.bottom <= innerHeight && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === b;
+  });
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/petite.png` });
+  assert.ok(seen);
+  await k.press("Escape");
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.click(".tb-add");
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/ajouter.png` });
+  assert.ok(await page.locator(".menu-item:visible .label").evaluateAll((l) => l.every((x) => x.scrollWidth <= x.clientWidth)));
+  await k.press("Escape");
   // Il se met à jour avec la feuille.
   await page.locator(".tab-row", { hasText: "Feuil1" }).click();
   await type("C2", "100");

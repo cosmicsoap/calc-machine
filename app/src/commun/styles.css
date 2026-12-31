@@ -331,6 +331,15 @@ input {
   text-overflow: ellipsis;
 }
 
+.menu-item .detail {
+  display: block;
+  max-width: 280px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: normal;
+}
+
 .menu-item .shortcut {
   margin-left: 24px;
   color: var(--muted);

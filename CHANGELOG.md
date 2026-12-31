@@ -3,6 +3,9 @@
 - Sur **Mac**, les menus du système et ses fenêtres Ouvrir et Enregistrer sont en français. ⌘A y sélectionne toute la feuille, ⌘W ferme le classeur et ⌘Q enregistre avant de quitter.
 - **Annuler** montre la feuille où le changement est défait, au lieu de le défaire sans rien dire dans une autre.
 - Corrections : une **colonne calculée** pouvait être refusée quand elle citait une colonne du même nom dans une autre table. Dans un **PDF**, un trait ne barre plus les graphiques. À l'export **Excel**, les graphiques gardent leur place et ne se recouvrent plus.
+- L'**historique des versions** signale aussi les graphiques et les blocs de tableau de bord ajoutés, modifiés ou supprimés, et revenir à une version garde la feuille affichée.
+- L'export **Excel** ou CSV confirme où le fichier est enregistré. Les listes d'un tableau de bord y gardent de vrais nombres et de vraies dates.
+- Corrections : le bouton **Filtre** de la barre d'outils s'allumait à l'envers, et les boutons d'une fenêtre restent visibles dans une petite fenêtre.
 - Corrections d'aspect : le **calendrier** d'une table n'est plus coupé en bas de la fenêtre, un titre n'est plus caché par son bouton de **filtre**, et un long nom de fichier joint finit par des points de suspension.
 - **Tableaux croisés** : **Données > Tableau croisé…** résume un tableau ou une table par catégorie et par mois, en sommes, moyennes, nombres ou parts, sans formule.
 - **Tableaux de bord** : **Insertion > Tableau de bord** réunit sur une page des tableaux croisés, des graphiques, des chiffres, des listes et des textes, toujours à jour.

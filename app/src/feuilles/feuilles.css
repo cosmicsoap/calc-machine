@@ -245,6 +245,17 @@ html[data-theme="dark"] dialog {
   background: var(--page);
 }
 
+/* Boutons toujours visibles, même quand la fenêtre défile. */
+#message-buttons {
+  position: sticky;
+  bottom: -24px;
+  z-index: 1;
+  flex-wrap: wrap;
+  margin: 8px -24px -24px;
+  padding: 12px 24px 24px;
+  background: var(--page);
+}
+
 #message-title,
 #message-body > * {
   max-width: 432px;

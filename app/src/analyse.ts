@@ -492,6 +492,7 @@ function writeCells(book: Workbook, sheet: number) {
   let row = 1;
   let wide = 1;
   const text = (r: number, c: number, value: string) => value && book.setUserInput(sheet, r, c, `'${value}`);
+  const number = (r: number, c: number, n: number) => book.setUserInput(sheet, r, c, String(Number(n.toPrecision(14))).replace(".", ","));
   const style = (r: number, c: number, width: number, height: number, path: string, value: string) => book.updateRangeStyle({ sheet, row: r, column: c, width, height }, path, value);
   const read = reader(book);
   for (const block of readBoard(book, sheet)!.blocks) {
@@ -509,7 +510,17 @@ function writeCells(book: Workbook, sheet: number) {
         const { table, columns, rows } = listing(book, block);
         columns.forEach((c, i) => text(row, i + 1, c.name));
         style(row, 1, columns.length, 1, "font.b", "true");
-        rows.forEach((r, n) => columns.forEach((c, i) => text(row + 1 + n, i + 1, c.type === "case" ? (isChecked(book, table, c, r) ? "Oui" : "Non") : cellText(book, table, c, r))));
+        for (const [n, r] of rows.entries()) {
+          for (const [i, c] of columns.entries()) {
+            const shown = cellText(book, table, c, r);
+            const value = c.type !== "case" && shown && book.getCellType(table.sheet, r, c.at) === CELL_NUMBER ? exact(book, table.sheet, r, c.at, shown) : null;
+            if (value === null) text(row + 1 + n, i + 1, c.type === "case" ? (isChecked(book, table, c, r) ? "Oui" : "Non") : shown);
+            else {
+              number(row + 1 + n, i + 1, value);
+              style(row + 1 + n, i + 1, 1, 1, "num_fmt", book.getCellStyle(table.sheet, r, c.at).style.num_fmt);
+            }
+          }
+        }
         row += rows.length + 1;
         wide = Math.max(wide, columns.length);
       } else {
@@ -522,7 +533,7 @@ function writeCells(book: Workbook, sheet: number) {
         const top = row++;
         for (const line of lines) {
           text(row, 1, `${"    ".repeat(line.level)}${line.label}`);
-          line.values.slice(0, width).forEach((n, i) => n !== null && book.setUserInput(sheet, row, i + 2, String(Number(n.toPrecision(14))).replace(".", ",")));
+          line.values.slice(0, width).forEach((n, i) => n !== null && number(row, i + 2, n));
           row++;
         }
         summary.formats.slice(0, width).forEach((f, i) => lines.length && style(top + 1, i + 2, 1, lines.length, "num_fmt", f));

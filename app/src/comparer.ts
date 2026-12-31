@@ -1,6 +1,7 @@
 // Différences entre deux versions d'un classeur, en phrases courtes.
 
-import { isBoard } from "./analyse";
+import { BLOCKS, blockTitle, isBoard, readBoard, type Block } from "./analyse";
+import { CHART_TYPES, readCharts, type Chart } from "./graphiques";
 import { columnName, type Workbook } from "./moteur";
 import { cellText, isChecked, readTable, rowTitle, type Table } from "./tables";
 import { usedColumns } from "./tri";
@@ -104,6 +105,56 @@ function compareSheets(before: Workbook, a: number, after: Workbook, b: number):
   return found;
 }
 
+/** Rapproche deux listes : selon chaque règle, de la plus sûre à la plus large. */
+function pairUp<T>(old: T[], now: T[], rules: ((a: T, b: T) => boolean)[]) {
+  const [gone, come] = [[...old], [...now]];
+  const pairs: [T, T][] = [];
+  for (const rule of rules) {
+    for (const b of [...come]) {
+      const at = gone.findIndex((a) => rule(a, b));
+      if (at < 0) continue;
+      pairs.push([gone.splice(at, 1)[0], b]);
+      come.splice(come.indexOf(b), 1);
+    }
+  }
+  return { pairs, gone, come };
+}
+
+/** Graphiques posés sur une feuille. Leur place suit les lignes insérées : elle n'est pas comparée. */
+function compareCharts(before: Workbook, a: number, after: Workbook, b: number): string[] {
+  const name = (c: Chart) => (c.title ? `Graphique « ${c.title} »` : "Graphique sans titre");
+  const look = (c: Chart) => JSON.stringify([c.type, c.title, c.header, c.labels, c.byRow, c.w, c.h]);
+  // Modifier un graphique peut lui donner un autre numéro, à la même place.
+  const { pairs, gone, come } = pairUp(readCharts(before, a), readCharts(after, b), [
+    (x, y) => x.id === y.id && look(x) === look(y),
+    (x, y) => x.id === y.id,
+    (x, y) => x.row === y.row && x.column === y.column,
+  ]);
+  const found = pairs.flatMap(([x, y]) => {
+    const lines: string[] = [];
+    if (x.title !== y.title) lines.push(`${name(x)} : titre ${quote(x.title)} → ${quote(y.title)}`);
+    if (x.type !== y.type) lines.push(`${name(y)} : ${CHART_TYPES[x.type]} → ${CHART_TYPES[y.type]}`);
+    if (x.w !== y.w || x.h !== y.h) lines.push(`${name(y)} redimensionné`);
+    if (!lines.length && (x.id !== y.id || look(x) !== look(y))) lines.push(`${name(y)} modifié`);
+    return lines;
+  });
+  return [...found, ...come.map((c) => `${name(c)} ajouté`), ...gone.map((c) => `${name(c)} supprimé`)];
+}
+
+function compareBoards(before: Workbook, a: number, after: Workbook, b: number): string[] {
+  const [old, now] = [readBoard(before, a)?.blocks ?? [], readBoard(after, b)?.blocks ?? []];
+  const name = (book: Workbook, block: Block) => `${BLOCKS[block.kind]}${block.kind === "texte" && !block.title ? "" : ` « ${blockTitle(book, block)} »`}`;
+  const { pairs, gone, come } = pairUp(old, now, [(x, y) => x.id === y.id]);
+  const found = pairs.flatMap(([x, y]) => {
+    if (JSON.stringify(x) === JSON.stringify(y)) return [];
+    if (x.kind === "graphique" && y.kind === "graphique" && x.chart !== y.chart) return [`${name(after, y)} : ${CHART_TYPES[x.chart]} → ${CHART_TYPES[y.chart]}`];
+    return [`Bloc modifié : ${name(after, y)}`];
+  });
+  const order = (blocks: Block[]) => blocks.filter((x) => pairs.some(([p]) => p.id === x.id)).map((x) => x.id).join();
+  if (order(old) !== order(now)) found.push("Ordre des blocs changé");
+  return [...found, ...come.map((x) => `Bloc ajouté : ${name(after, x)}`), ...gone.map((x) => `Bloc supprimé : ${name(before, x)}`)];
+}
+
 /** Ce qui a changé de `before` à `after`, feuille par feuille. */
 export function compareBooks(before: Workbook, after: Workbook): SheetChange[] {
   const [old, now] = [before, after].map((b) => b.getWorksheetsProperties().map((s, index) => ({ ...s, index })));
@@ -115,7 +166,7 @@ export function compareBooks(before: Workbook, after: Workbook): SheetChange[] {
     else {
       const renamed = was.name === sheet.name ? [] : [`Avant, cette feuille s'appelait « ${was.name} »`];
       const boards = isBoard(before, was.index) || isBoard(after, sheet.index);
-      add(sheet.name, [...renamed, ...(boards ? [] : compareSheets(before, was.index, after, sheet.index))]);
+      add(sheet.name, [...renamed, ...(boards ? compareBoards : compareSheets)(before, was.index, after, sheet.index), ...compareCharts(before, was.index, after, sheet.index)]);
     }
   }
   for (const sheet of old) if (!now.some((s) => s.sheet_id === sheet.sheet_id)) add(sheet.name, ["Feuille supprimée"]);

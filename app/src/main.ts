@@ -318,6 +318,7 @@ async function exportExcel() {
   if (!path) return;
   try {
     await files.write(path, withBoardsWritten(doc.workbook).toBytes());
+    await ask("Fichier Excel enregistré", `Le classeur est copié dans « ${files.baseName(path)}.xlsx ».`, [["", "Fermer"]]);
   } catch (error) {
     showError(error);
   }
@@ -333,6 +334,7 @@ async function exportCsv() {
   if (!path) return;
   try {
     await files.writeCsv(path, withBoardsWritten(book()).toBytes(), sheet, choice.separator, choice.shown);
+    await ask("Fichier CSV enregistré", `La feuille « ${name} » est copiée dans « ${files.baseName(path)}.csv ».`, [["", "Fermer"]]);
   } catch (error) {
     showError(error);
   }

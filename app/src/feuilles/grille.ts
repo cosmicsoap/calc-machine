@@ -818,6 +818,8 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
   private run(action: () => void, changed = () => true) {
     try {
       action();
+      // Le bouton Filtre de la barre d'outils en dépend.
+      this.filter = readFilter(this.book, this.sheet);
       if (changed()) this.events.onChange();
     } catch (error) {
       this.events.onError(error);

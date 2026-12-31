@@ -145,6 +145,9 @@ test("export : le tableau de bord devient des cellules et un graphique", (book) 
   const text = Array.from({ length: 60 }, (_, r) => [1, 2, 3].map((c) => cell(r + 1, c)).join("|")).filter((l) => l !== "||");
   assert.deepEqual(text.slice(0, 7), ["Montant par poste||", "Poste|Montant|", "Transport||", "Courses|100,00 €|", "Loisirs|15,50 €|", "(vide)|4,50 €|", "Total|120,00 €|"]);
   assert.ok(text.includes("Dépensé||") && text.includes("=Bonjour||") && text.includes("Courses|05/01/2026|40,00 €"), text.join("\n"));
+  // Dates et montants d'une liste : de vrais nombres, pas du texte.
+  const at = Array.from({ length: 60 }, (_, r) => r + 1).find((r) => cell(r, 1) === "Courses" && cell(r, 2) === "05/01/2026");
+  assert.deepEqual([1, 2, 3].map((c) => copy.getCellType(sheet, at, c)), [2, 1, 1]);
   const [chart] = G.readCharts(copy, sheet);
   assert.deepEqual(G.chartData(copy, chart).series[0].values, [null, 100, 15.5, 4.5]);
 });
@@ -170,6 +173,31 @@ test("comparer deux versions", (book) => {
   book.newSheet();
   assert.deepEqual(changes().slice(1).map((c) => c.replace(/\s/g, " ")), ["Dépenses | « Courses », Montant : « 40,00 € » → « 41,00 € » ; Ligne « Loisirs » ajoutée", "Feuil1 | Feuille ajoutée"]);
   assert.match(changes()[0], /^Notes \| Avant, cette feuille s'appelait « Feuil1 »/);
+});
+
+test("comparer : graphiques et tableaux de bord", (book) => {
+  const { source } = expenses(book);
+  book.setUserInput(0, 1, 1, "a");
+  const chart = { row: 3, column: 3, dx: 0, dy: 0, w: 400, h: 300, type: "colonnes", title: "Prévu", header: true, labels: true, byRow: false, data: { sheet: 0, ranges: [{ r1: 1, r2: 3, c1: 1, c2: 2 }] } };
+  let sheet;
+  group(book, () => {
+    G.addChart(book, 0, chart);
+    G.addChart(book, 0, { ...chart, row: 30, title: "Autre" });
+    sheet = A.createBoard(book, "Bilan");
+    A.saveBlock(book, sheet, block({ kind: "graphique", source }));
+  });
+  const before = Model.fromBytes(book.toBytes(), "fr");
+  const changes = () => compareBooks(before, book).map((c) => `${c.sheet} | ${c.lines.join(" ; ")}`);
+  assert.deepEqual(changes(), []);
+  group(book, () => {
+    const first = G.readCharts(book, 0).find((c) => c.title === "Prévu");
+    G.deleteChart(book, 0, first);
+    G.addChart(book, 0, { ...first, type: "courbes" });
+    const [b] = A.readBoard(book, sheet).blocks;
+    A.saveBlock(book, sheet, { ...b, chart: "secteurs" });
+    A.saveBlock(book, sheet, block({ kind: "liste", source }));
+  });
+  assert.deepEqual(changes(), ["Feuil1 | Graphique « Prévu » : Colonnes → Courbes", "Bilan | Graphique « Nombre · Dépenses » : Colonnes → Secteurs ; Bloc ajouté : Liste de lignes « Dépenses »"]);
 });
 
 await server.close();
