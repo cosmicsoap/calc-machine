@@ -14,6 +14,7 @@ use std::path::Path;
 
 use serde::Serialize;
 use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::Emitter;
 
 /// En-tête de la réponse d'ouverture.
 #[derive(Serialize)]
@@ -166,6 +167,71 @@ fn decoder(texte: &str) -> Option<String> {
     String::from_utf8(octets).ok()
 }
 
+/// Menu du Mac, en français. Annuler, Tout sélectionner, Fermer et Quitter sont
+/// envoyés à l'interface (événement « menu ») : ceux du système agiraient sur le
+/// champ caché de la grille, ou fermeraient la fenêtre sans rien enregistrer.
+fn menu_mac(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem as Systeme, Submenu};
+    let sep = || Systeme::separator(app);
+    let action =
+        |id: &str, nom: &str, touche: Option<&str>| MenuItem::with_id(app, id, nom, true, touche);
+    Menu::with_items(
+        app,
+        &[
+            &Submenu::with_items(
+                app,
+                "Calc machine",
+                true,
+                &[
+                    &action("a_propos", "À propos de Calc machine", None)?,
+                    &sep()?,
+                    &Systeme::services(app, Some("Services"))?,
+                    &sep()?,
+                    &Systeme::hide(app, Some("Masquer Calc machine"))?,
+                    &Systeme::hide_others(app, Some("Masquer les autres"))?,
+                    &sep()?,
+                    &action("quitter", "Quitter Calc machine", Some("Cmd+Q"))?,
+                ],
+            )?,
+            &Submenu::with_items(
+                app,
+                "Fichier",
+                true,
+                &[&action("fermer", "Fermer le classeur", Some("Cmd+W"))?],
+            )?,
+            &Submenu::with_items(
+                app,
+                "Édition",
+                true,
+                &[
+                    &action("annuler", "Annuler", Some("Cmd+Z"))?,
+                    &action("retablir", "Rétablir", Some("Cmd+Shift+Z"))?,
+                    &sep()?,
+                    &Systeme::cut(app, Some("Couper"))?,
+                    &Systeme::copy(app, Some("Copier"))?,
+                    &Systeme::paste(app, Some("Coller"))?,
+                    &action("tout", "Tout sélectionner", Some("Cmd+A"))?,
+                ],
+            )?,
+            &Submenu::with_items(
+                app,
+                "Présentation",
+                true,
+                &[&Systeme::fullscreen(app, Some("Plein écran"))?],
+            )?,
+            &Submenu::with_items(
+                app,
+                "Fenêtre",
+                true,
+                &[
+                    &Systeme::minimize(app, Some("Placer dans le Dock"))?,
+                    &Systeme::maximize(app, Some("Réduire/agrandir"))?,
+                ],
+            )?,
+        ],
+    )
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -173,7 +239,14 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .on_menu_event(|app, evenement| {
+            let _ = app.emit("menu", evenement.id().as_ref());
+        })
         .setup(|app| {
+            if cfg!(target_os = "macos") {
+                // Sans lui, celui de Tauri reste : l'application démarre quand même.
+                let _ = menu_mac(app.handle()).and_then(|menu| app.set_menu(menu));
+            }
             if let Ok(magasin) = pieces::magasin(app.handle()) {
                 cm_fichier::pieces::nettoyer(&magasin);
             }

@@ -13,7 +13,7 @@ import {
   type Range,
   type Workbook,
 } from "../moteur";
-import { group } from "../groupe";
+import { group, step, tagged } from "../groupe";
 import { fillLists, listAt, readLists, type List } from "../listes";
 import { readFilter, type SheetFilter } from "../tri";
 import { Axis } from "./axe";
@@ -805,6 +805,17 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
   /** Modifie le classeur, puis relit et redessine la feuille. `changed` : faux
       si l'action n'a finalement rien modifié. */
   change(action: () => void, changed = () => true) {
+    this.run(() => tagged(this.book, action), changed);
+  }
+
+  /** Annule ou rétablit. Renvoie la feuille à montrer. */
+  history(redo: boolean): number | null {
+    let sheet: number | null = null;
+    this.run(() => (sheet = step(this.book, redo)));
+    return sheet;
+  }
+
+  private run(action: () => void, changed = () => true) {
     try {
       action();
       if (changed()) this.events.onChange();
@@ -855,6 +866,19 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
       if (width + 2 * PADDING > now) this.book.setColumnsWidth(sheet, c, c, Math.ceil(width) + 2 * PADDING + 2);
     }
     this.reload();
+  }
+
+  /** Élargit les colonnes dont le titre serait caché par le bouton du filtre. */
+  widenTitles({ r1, c1, c2 }: Range) {
+    for (let c = c1; c <= c2; c++) {
+      if (this.mergedAt(r1, c) || !this.columns.sizeOf(c)) continue;
+      const { style } = this.book.getCellStyle(this.sheet, r1, c);
+      if (style.alignment?.wrap_text) continue;
+      this.ctx.font = fontOf(style);
+      const width = Math.ceil(this.ctx.measureText(this.book.getFormattedCellValue(this.sheet, r1, c)).width) + ARROW + PADDING + 4;
+      // Un titre très long ne doit pas repousser le reste du tableau.
+      if (width > this.columns.sizeOf(c) && width < 260) this.book.setColumnsWidth(this.sheet, c, c, width);
+    }
   }
 
   /** `grow` : agrandit seulement, sans réduire une hauteur choisie. */

@@ -1224,6 +1224,51 @@ await test("tableau de bord : liste d'une table et fiche", async (page, t) => {
   assert.ok((await page.locator(".tb-card .tb-table tr").count()) > 2);
 });
 
+await test("annuler montre la feuille concernée", async (page, { type, k, menu, shown }) => {
+  await type("A1", "un");
+  await menu("Insertion", "Feuille");
+  await type("A1", "deux");
+  await k.press("Control+z");
+  const active = () => page.locator(".tab-row.active .tab-title").textContent();
+  assert.equal(await active(), "Feuil2");
+  await page.locator(".tab-row", { hasText: "Feuil1" }).click();
+  await type("A2", "trois");
+  await page.locator(".tab-row", { hasText: "Feuil2" }).click();
+  await k.press("Control+z");
+  assert.equal(await active(), "Feuil1");
+  assert.equal(await shown("A2"), "");
+  await page.locator(".tab-row", { hasText: "Feuil2" }).click();
+  await k.press("Control+y");
+  assert.equal(await active(), "Feuil1");
+  assert.equal(await shown("A2"), "trois");
+});
+
+await test("filtre et calendrier : rien n'est caché", async (page, { type, go, menu, k }) => {
+  await type("A1", "Dernier appel reçu", "01/02/2026", "02/02/2026");
+  await go("A2");
+  await menu("Données", "Filtre");
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/titre.png` });
+  await k.press("Control+z");
+  await page.setViewportSize({ width: 1200, height: 520 });
+  await menu("Données", "Créer une table avec ce tableau…");
+  await k.type("Appels");
+  await k.press("Enter");
+  await page.waitForSelector("#table-view .tv-row");
+  for (let i = 0; i < 6; i++) {
+    await page.locator(".tv-row.new .tv-cell").first().click();
+    await k.type(`0${i + 1}/03/2026`);
+    await k.press("Enter");
+  }
+  await cell(page, 6, 1).dblclick();
+  // Entier et cliquable, même dans une fenêtre très basse.
+  const ends = await page.evaluate(() => {
+    const box = document.querySelector(".tv-calendar").getBoundingClientRect();
+    return [box.top + 6, box.bottom - 6].map((y) => !!document.elementFromPoint(box.left + 20, y)?.closest(".tv-calendar"));
+  });
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/calendrier.png` });
+  assert.deepEqual(ends, [true, true]);
+});
+
 await browser.close();
 await server.close();
 console.log(failures ? `${failures} échec(s)` : "Tout passe");

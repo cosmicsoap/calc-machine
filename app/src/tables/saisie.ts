@@ -137,7 +137,18 @@ export class CellField {
     }
     // La liste s'ouvre au-dessus quand la place manque en dessous.
     const box = this.root.getBoundingClientRect();
-    this.root.classList.toggle("up", box.bottom + 230 > window.innerHeight && box.top > 260);
+    const room = this.root.closest(".tv-scroll, .tv-card")?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
+    // Une liste filtrée peut regagner toute sa hauteur ; un calendrier ne change pas.
+    const needed = this.list.classList.contains("tv-calendar") ? this.list.offsetHeight + 6 : 226;
+    const below = room.bottom - box.bottom;
+    const above = box.top - room.top;
+    const up = below < needed && above > below;
+    this.root.classList.toggle("up", up);
+    // Fenêtre trop basse des deux côtés : la liste sort du cadre du tableau.
+    if (Math.max(below, above) < needed) {
+      const top = up ? Math.max(4, box.top - needed + 3) : Math.min(box.bottom + 3, window.innerHeight - needed);
+      this.list.style.cssText = `position:fixed;left:${box.left}px;top:${top}px;bottom:auto;min-width:${box.width}px;`;
+    }
   }
 
   /** Valeur saisie, `null` si rien n'a changé. */

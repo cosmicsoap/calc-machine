@@ -314,7 +314,8 @@ body.table-on .toolbar > :not([data-action="undo"], [data-action="redo"]) {
 .tv-chip[data-tint="7"] { background: #fad6d3; }
 
 .tv-file {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 40px;
   max-width: 220px;
   border: 1px solid var(--line);
   background: var(--toolbar);

@@ -17,32 +17,40 @@ function findMark(book: Workbook) {
   return null;
 }
 
-/** Annule ou rétablit une action entière. */
-export function step(book: Workbook, redo = false) {
+/** Annule ou rétablit une action entière. Renvoie la feuille où elle a été
+    faite, si on la connaît et qu'elle existe encore. */
+export function step(book: Workbook, redo = false): number | null {
   const can = () => (redo ? book.canRedo() : book.canUndo());
-  if (!can()) return;
+  if (!can()) return null;
+  let id: number | undefined;
   book.pauseEvaluation();
   try {
-    do {
+    for (;;) {
       if (redo) book.redo();
       else book.undo();
-    } while (findMark(book) && can());
+      const mark = findMark(book);
+      if (!mark) break;
+      id = book.getWorksheetsProperties()[mark.sheet].sheet_id;
+      if (!can()) break;
+    }
     // Suite interrompue par une erreur : rien à rétablir.
     if (redo) while (findMark(book) && book.canUndo()) book.undo();
   } finally {
     book.resumeEvaluation();
     book.evaluate();
   }
+  const sheet = book.getWorksheetsProperties().findIndex((s) => s.sheet_id === id && s.state === "visible");
+  return sheet < 0 ? null : sheet;
 }
 
-let running = false;
+let marked = false;
+let paused = false;
 
-/** Exécute `action` comme une seule modification. Si elle échoue, rien ne change.
-    Le recalcul attend la fin, sauf appel à `book.evaluate()`. */
-export function group(book: Workbook, action: () => void) {
-  if (running) return action();
-  running = true;
-  book.pauseEvaluation();
+/** Exécute `action` comme une seule modification, qui se souvient de sa feuille.
+    Si elle échoue, rien ne change. */
+export function tagged(book: Workbook, action: () => void) {
+  if (marked) return action();
+  marked = true;
   try {
     // Cellule hors d'usage, assez loin des bords pour ne pas en sortir.
     book.addConditionalFormatting(book.getSelectedSheet(), "WZZ1000000", {
@@ -60,7 +68,19 @@ export function group(book: Workbook, action: () => void) {
       throw error;
     }
   } finally {
-    running = false;
+    marked = false;
+  }
+}
+
+/** Comme `tagged`, et le recalcul attend la fin, sauf appel à `book.evaluate()`. */
+export function group(book: Workbook, action: () => void) {
+  if (paused) return action();
+  paused = true;
+  book.pauseEvaluation();
+  try {
+    tagged(book, action);
+  } finally {
+    paused = false;
     book.resumeEvaluation();
     book.evaluate();
   }

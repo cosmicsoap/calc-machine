@@ -2,6 +2,7 @@
 // menus et la barre d'outils au classeur ouvert.
 
 import { BorderType, BorderStyle } from "@ironcalc/wasm";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { Guide, appVersion, openAbout, openReport, openShortcuts, setupHelp } from "./commun/aide";
@@ -25,7 +26,7 @@ import type { ChartZone } from "./feuilles/trace-graphique";
 import { Editor } from "./feuilles/saisie";
 import * as files from "./fichiers";
 import { addChart, deleteChart, type ChartSettings } from "./graphiques";
-import { group, step } from "./groupe";
+import { group } from "./groupe";
 import { choices, copyLists, forgetDeleted, parseSource, pasteLists, removeLists, setList, sourceName, sourceOf, type Source } from "./listes";
 import {
   LAST_COLUMN,
@@ -954,7 +955,12 @@ function toggleFilter() {
   // La cellule active peut être juste sous le tableau.
   while (range.r2 > range.r1 && columns.every((c) => !text(range.r2, c))) range.r2--;
   if (range.r2 <= range.r1) return showError("Placez-vous dans un tableau : une ligne de titres, puis des données.");
-  grid.change(() => writeFilter(book(), sheet, range));
+  grid.change(() =>
+    group(book(), () => {
+      writeFilter(book(), sheet, range);
+      grid.widenTitles(range);
+    }),
+  );
 }
 
 /** Applique les critères en place, ou aucun, aux données actuelles. */
@@ -1135,8 +1141,9 @@ async function pasteFromMenu() {
 function undo(redo = false) {
   if (editor.editing) return;
   if (redo ? !book().canRedo() : !book().canUndo()) return;
-  grid.change(() => step(book(), redo));
-  // L'annulation peut toucher les feuilles elles-mêmes.
+  // On montre ce qui vient de changer, même dans une autre feuille.
+  const sheet = grid.history(redo);
+  if (sheet !== null) book().setSelectedSheet(sheet);
   refresh();
 }
 
@@ -1519,9 +1526,8 @@ refresh();
 editor.focus();
 if (failed.length) showError(`Ces classeurs n'ont pas pu être rouverts : ${failed.join(", ")}`);
 
-// Tout est écrit avant de quitter.
-void getCurrentWindow().onCloseRequested(async (event) => {
-  event.preventDefault();
+/** Écrit tout, puis quitte. */
+async function quit() {
   editor.commit();
   await docs.saveAll();
   const broken = docs.docs.find((doc) => doc.state === "error");
@@ -1537,6 +1543,22 @@ void getCurrentWindow().onCloseRequested(async (event) => {
     if (answer !== "quit") return;
   }
   await getCurrentWindow().destroy();
+}
+void getCurrentWindow().onCloseRequested((event) => {
+  event.preventDefault();
+  void quit();
+});
+
+// Menu du Mac : ses raccourcis passent avant la page. Ils y reviennent comme des
+// touches, et ce que rien n'a pris vaut pour le champ de saisie en cours.
+void listen<string>("menu", ({ payload }) => {
+  if (payload === "quitter") return void quit();
+  if (payload === "a_propos") return void (document.querySelector("dialog[open]") || openAbout());
+  const [key, shiftKey, command] = ({ annuler: ["z", false, "undo"], retablir: ["z", true, "redo"], tout: ["a", false, "selectAll"], fermer: ["w", false, ""] } as Record<string, [string, boolean, string]>)[payload] ?? ["", false, ""];
+  if (!key) return;
+  const target = document.activeElement ?? document.body;
+  const free = target.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, [isMac ? "metaKey" : "ctrlKey"]: true, bubbles: true, cancelable: true }));
+  if (free && command) document.execCommand(command);
 });
 
 // Un message au démarrage passe avant le guide.
