@@ -5,6 +5,8 @@
 // fonctionnent dès la première touche. Elle devient visible quand on écrit.
 
 import { closeParentheses, formulaRanges, parseRange, rangeName, type Range, type Workbook } from "../moteur";
+import { choices } from "../listes";
+import { ChoiceMenu } from "./choix";
 import { fontOf, type Grid } from "./grille";
 
 export class Editor {
@@ -19,12 +21,15 @@ export class Editor {
   private pointed: { start: number; end: number } | null = null;
   /** Colonne où revenir avec Entrée après une série de Tab. */
   private tabColumn: number | null = null;
+  private readonly menu: ChoiceMenu;
 
   constructor(
     private readonly grid: Grid,
     private readonly bar: HTMLTextAreaElement,
     private readonly nameBox: HTMLInputElement,
     private readonly book: () => Workbook,
+    /** Valeur refusée par une liste déroulante. */
+    private readonly refuse: (text: string) => void,
   ) {
     this.cell = document.createElement("textarea");
     this.cell.className = "cell-editor";
@@ -32,6 +37,7 @@ export class Editor {
     this.cell.spellcheck = false;
     this.cell.wrap = "off";
     grid.scroller.parentElement!.append(this.cell);
+    this.menu = new ChoiceMenu(grid.scroller.parentElement!, (choice) => this.choose(choice.input));
     this.listen();
   }
 
@@ -59,6 +65,7 @@ export class Editor {
       return;
     }
     const { row, column } = this.grid.cursor;
+    if (row !== this.row || column !== this.column) this.menu.close();
     this.row = row;
     this.column = column;
     this.nameBox.value = rangeName(this.shownRange());
@@ -77,6 +84,8 @@ export class Editor {
 
   place() {
     const box = this.grid.cellBox(this.row, this.column);
+    if (box.hidden) this.menu.close();
+    this.menu.place(box, this.grid.scroller);
     const e = this.cell.style;
     const view = this.grid.scroller;
     e.left = `${Math.max(0, Math.min(box.left, view.clientWidth - 20))}px`;
@@ -117,6 +126,35 @@ export class Editor {
     this.changed();
   }
 
+  /** Choix de la cellule, si elle a une liste déroulante. */
+  private choices() {
+    const list = this.grid.listAt(this.row, this.column);
+    return list && { list, all: choices(this.book(), list) };
+  }
+
+  /** Ouvre ou ferme le menu des choix de la cellule active. */
+  toggleList() {
+    if (this.menu.open) return this.menu.close();
+    const found = this.choices();
+    if (!found) return;
+    this.focus();
+    this.menu.show(found.all, this.book().getFormattedCellValue(this.grid.sheet, this.row, this.column));
+    this.place();
+  }
+
+  private choose(input: string) {
+    const { row, column } = this;
+    this.close();
+    this.grid.change(() => this.book().setUserInput(this.grid.sheet, row, column, input));
+  }
+
+  /** La saisie filtre les choix de la liste. */
+  private suggest() {
+    const found = this.cell.value.startsWith("=") ? undefined : this.choices();
+    if (found) this.menu.filter(found.all, this.cell.value, found.list.strict);
+    else this.menu.close();
+  }
+
   private changed() {
     this.grid.references = formulaRanges(this.cell.value);
     this.grid.draw();
@@ -126,8 +164,19 @@ export class Editor {
   /** Valide la saisie. Renvoie faux si le moteur la refuse. */
   commit(): boolean {
     if (!this.editing) return true;
-    const text = closeParentheses(this.cell.value);
+    let text = closeParentheses(this.cell.value);
     const { row, column, original } = this;
+    const found = text && text !== original && !text.startsWith("=") ? this.choices() : undefined;
+    if (found) {
+      const typed = text.trim().toLowerCase();
+      const same = found.all.find((c) => c.label.toLowerCase() === typed || c.input.toLowerCase() === typed);
+      if (same) text = same.input;
+      else if (found.list.strict) {
+        this.cancel();
+        this.refuse(text);
+        return false;
+      }
+    }
     this.close();
     if (text === original) return true;
     let done = true;
@@ -147,6 +196,7 @@ export class Editor {
 
   private close() {
     this.mode = "ready";
+    this.menu.close();
     this.pointed = null;
     this.grid.references = [];
     this.cell.classList.remove("open");
@@ -185,6 +235,8 @@ export class Editor {
         this.bar.value = this.cell.value;
         this.changed();
       }
+      this.suggest();
+      this.place();
     });
     this.bar.addEventListener("focus", () => {
       if (!this.editing) this.open(undefined, true);
@@ -193,6 +245,7 @@ export class Editor {
     this.bar.addEventListener("input", () => {
       this.pointed = null;
       this.cell.value = this.bar.value;
+      this.suggest();
       this.changed();
     });
     for (const field of [this.cell, this.bar]) {
@@ -223,6 +276,30 @@ export class Editor {
       e.preventDefault();
       e.stopPropagation();
     };
+    if (e.altKey && e.key === "ArrowDown" && !this.editing) {
+      stop();
+      this.toggleList();
+      return;
+    }
+    if (this.menu.open) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        stop();
+        this.menu.move(e.key === "ArrowDown" ? 1 : -1);
+        return;
+      }
+      if (e.key === "Escape") {
+        stop();
+        this.menu.close();
+        return;
+      }
+      const choice = this.menu.current;
+      if ((e.key === "Enter" || e.key === "Tab") && !e.altKey && choice) {
+        // Le choix surligné devient la saisie, validée comme les autres.
+        if (!this.editing) this.open(choice.input);
+        this.cell.value = choice.input;
+        this.menu.close();
+      } else if (!this.editing && e.key.length > 1) this.menu.close();
+    }
     if (e.key === "Enter" && e.altKey && this.editing) {
       stop();
       field.setRangeText("\n", field.selectionStart, field.selectionEnd, "end");

@@ -9,7 +9,7 @@ const COMPLET: &[u8] = include_bytes!("fichiers/complet.xlsx");
 fn annonce_les_pertes() {
     let import = cm_io_xlsx::importer(COMPLET, "complet", "UTC").unwrap();
     let liste = import.pertes.join(" ; ");
-    for attendu in ["1 graphique", "commentaires", "listes déroulantes", "1 tableau structuré"] {
+    for attendu in ["1 graphique", "commentaires", "1 tableau structuré"] {
         assert!(liste.contains(attendu), "{attendu} absent de : {liste}");
     }
 }
@@ -51,4 +51,78 @@ fn une_feuille_lit_une_table() {
 #[test]
 fn refuse_un_fichier_quelconque() {
     assert!(cm_io_xlsx::importer(b"bonjour", "x", "UTC").is_err());
+}
+
+const LISTES: &[u8] = include_bytes!("fichiers/listes.xlsx");
+
+fn regles(octets: &[u8], feuille: u32) -> Vec<(String, String)> {
+    let m = Model::from_bytes(octets, "fr").unwrap();
+    let mut liste: Vec<_> = m
+        .get_conditional_formatting_list(feuille)
+        .unwrap()
+        .into_iter()
+        .map(|r| match r.cf_rule {
+            ironcalc_base::cf_types::CfRule::Formula { formula, .. } => (r.range, formula),
+            autre => panic!("{autre:?}"),
+        })
+        .collect();
+    liste.sort();
+    liste
+}
+
+/// Une plage d'une autre feuille, des valeurs écrites, un nom défini, une source
+/// calculée (non reprise) et une règle sur des nombres (non reprise).
+#[test]
+fn reprend_les_listes_deroulantes() {
+    let import = cm_io_xlsx::importer(LISTES, "listes", "UTC").unwrap();
+    let pertes = import.pertes.join(" ; ");
+    assert!(pertes.contains("1 liste déroulante dont"), "{pertes}");
+    assert!(pertes.contains("règles de saisie"), "{pertes}");
+    let suivi = regles(&import.octets, 0);
+    assert_eq!(suivi.len(), 3, "{suivi:?}");
+    // La colonne entière est réduite aux lignes utiles.
+    assert_eq!(suivi[0].0, "B2:B5007");
+    assert!(suivi[0].1.contains("\"cm.liste\";1;1"), "{suivi:?}");
+    assert_eq!(suivi[1].0, "C2:C9 E2:E9");
+    assert!(suivi[1].1.contains("\"cm.liste\";0;0;\"oui\";\"non\""), "{suivi:?}");
+    assert_eq!(regles(&import.octets, 1).len(), 2);
+
+    // Aller-retour : redevenues des validations Excel, puis relues.
+    let excel = cm_io_xlsx::exporter(&import.octets).unwrap();
+    let relu = cm_io_xlsx::importer(&excel, "relu", "UTC").unwrap();
+    assert!(relu.pertes.is_empty(), "{:?}", relu.pertes);
+    assert_eq!(regles(&relu.octets, 0), suivi);
+    assert_eq!(regles(&relu.octets, 1), regles(&import.octets, 1));
+}
+
+#[test]
+fn exporte_les_listes_longues_ou_avec_virgules() {
+    let mut m = Model::new_empty("t", "fr", "UTC", "fr").unwrap();
+    m.add_conditional_formatting(
+        0,
+        "A1:A3",
+        ironcalc_base::cf_types::CfRuleInput::Formula {
+            formula: "=ET(FAUX;\"cm.liste\";1;0;\"a, b\";\"<c> \"\"d\"\"\")".into(),
+            format: Default::default(),
+            stop_if_true: false,
+        },
+    )
+    .unwrap();
+    let excel = cm_io_xlsx::exporter(&m.to_bytes()).unwrap();
+    let relu = cm_io_xlsx::importer(&excel, "relu", "UTC").unwrap();
+    let m = Model::from_bytes(&relu.octets, "fr").unwrap();
+    assert_eq!(m.get_formatted_cell_value(1, 1, 1).unwrap(), "a, b");
+    assert_eq!(m.get_formatted_cell_value(1, 2, 1).unwrap(), "<c> \"d\"");
+    assert_eq!(regles(&relu.octets, 1)[0].0, "A1:A2");
+}
+
+/// La police la plus employée devient Lexend, celle du titre reste.
+#[test]
+fn met_la_police_de_base() {
+    let import = cm_io_xlsx::importer(LISTES, "listes", "UTC").unwrap();
+    let m = Model::from_bytes(&import.octets, "fr").unwrap();
+    let police = |l, c| m.get_style_for_cell(0, l, c).unwrap().font.name;
+    assert_eq!(police(3, 1), "Lexend");
+    assert_eq!(police(50, 9), "Lexend");
+    assert_eq!(police(1, 1), "Georgia");
 }

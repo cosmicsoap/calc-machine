@@ -157,6 +157,55 @@
   box-shadow: 0 2px 6px rgb(60 64 67 / 0.3);
 }
 
+.choice-menu {
+  position: absolute;
+  z-index: 5;
+  overflow-y: auto;
+  box-sizing: border-box;
+  max-width: 420px;
+}
+
+.choice-menu .menu-item {
+  cursor: pointer;
+}
+
+.choice-menu .menu-item.on {
+  background: rgb(130 150 175 / 0.25);
+}
+
+.list-form textarea,
+.list-form input[type="text"] {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--page);
+  color: var(--ink);
+  font: inherit;
+}
+
+.list-form textarea {
+  min-height: 110px;
+  resize: vertical;
+}
+
+.list-form label {
+  display: block;
+  margin: 0 0 12px;
+}
+
+.list-form label > span {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.font-button #font-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Mode sombre : même filtre que la page de Typing Machine. */
 html[data-theme="dark"] .grid-frame {
   border-color: var(--line);
@@ -191,4 +240,8 @@ html[data-theme="dark"] dialog {
 #message-body ul {
   margin: 0 0 10px;
   padding-left: 20px;
+}
+
+.choice-menu[hidden] {
+  display: none;
 }

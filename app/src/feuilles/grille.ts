@@ -17,6 +17,7 @@ import {
   type Range,
   type Workbook,
 } from "../moteur";
+import { listAt, readLists, type List } from "../listes";
 import { Axis } from "./axe";
 
 const HEADER_H = 24;
@@ -27,6 +28,8 @@ const POINT = 4 / 3;
 const MAX_SCROLL = 30_000_000;
 /** Colonnes relues à gauche de l'écran, pour les textes qui débordent. */
 const OVERFLOW = 8;
+/** Largeur de la flèche d'une liste déroulante. */
+const ARROW = 18;
 
 const LIGHT = {
   page: "#ffffff",
@@ -63,7 +66,7 @@ let COLORS = LIGHT;
 export const REFERENCE_COLORS = ["#1155cc", "#c0392b", "#7b3fa0", "#1e7d46", "#b45f06", "#0b7285"];
 
 type Zone =
-  | { kind: "corner" | "handle" | "cell" }
+  | { kind: "corner" | "handle" | "cell" | "list" }
   | { kind: "column" | "row" }
   | { kind: "columnEdge" | "rowEdge"; index: number };
 
@@ -75,6 +78,8 @@ export interface GridEvents {
   /** Contenu, mise en forme ou tailles modifiés. */
   onChange: () => void;
   onEdit: () => void;
+  /** Clic sur la flèche d'une liste déroulante. */
+  onList: () => void;
   onMenu: (event: MouseEvent, hit: Hit) => void;
   /** Vrai si le clic sert à citer une plage dans la formule en cours. */
   onPoint: (range: Range, done: boolean) => boolean;
@@ -90,6 +95,7 @@ export class Grid {
   private rows!: Axis;
   private columns!: Axis;
   private merged: MergedCell[] = [];
+  private lists: List[] = [];
   private frozenRows = 0;
   private frozenColumns = 0;
   private lastRow = 200;
@@ -183,6 +189,7 @@ export class Grid {
     this.rows = new Axis(this.book.getRowSizes(sheet), LAST_ROW);
     this.columns = new Axis(this.book.getColumnSizes(sheet), LAST_COLUMN);
     this.merged = this.book.getMergedCells(sheet);
+    this.lists = readLists(this.book, sheet);
     this.frozenRows = this.book.getFrozenRowsCount(sheet);
     this.frozenColumns = this.book.getFrozenColumnsCount(sheet);
     this.resizeSpacer();
@@ -254,6 +261,20 @@ export class Grid {
     );
   }
 
+  listAt(row: number, column: number): List | undefined {
+    return listAt(this.lists, row, column);
+  }
+
+  /** Vrai si la cellule montre une flèche : liste, et assez de place. */
+  private hasArrow(row: number, column: number) {
+    return (
+      this.lists.length > 0 &&
+      this.columns.sizeOf(column) >= 2.5 * ARROW &&
+      !!this.listAt(row, column) &&
+      !this.mergedAt(row, column)
+    );
+  }
+
   /** Rectangle d'une cellule à l'écran, en pixels CSS, pour l'éditeur. */
   cellBox(row: number, column: number) {
     const m = this.mergedAt(row, column);
@@ -318,6 +339,8 @@ export class Grid {
     if (Math.abs(px - s.x - s.w) < 6 / this.zoom && Math.abs(py - s.y - s.h) < 6 / this.zoom) {
       return { kind: "handle", ...at };
     }
+    const edge = this.x(column) + this.columns.sizeOf(column);
+    if (edge - px < ARROW && this.hasArrow(row, column)) return { kind: "list", ...at };
     return { kind: "cell", ...at };
   }
 
@@ -470,7 +493,7 @@ export class Grid {
       if (e.buttons) return;
       const { kind } = this.hit(e.clientX, e.clientY);
       s.style.cursor =
-        kind === "columnEdge" ? "col-resize" : kind === "rowEdge" ? "row-resize" : kind === "handle" ? "crosshair" : "cell";
+        kind === "columnEdge" ? "col-resize" : kind === "rowEdge" ? "row-resize" : kind === "handle" ? "crosshair" : kind === "list" ? "pointer" : "cell";
     });
     s.addEventListener("mousedown", (e) => {
       if (e.button !== 0 || inScrollbar(e)) return;
@@ -479,7 +502,11 @@ export class Grid {
       const hit = this.hit(e.clientX, e.clientY);
       if (hit.kind === "columnEdge" || hit.kind === "rowEdge") this.dragEdge(e, hit.kind, hit.index);
       else if (hit.kind === "handle") this.dragFill();
-      else this.dragSelection(e, hit);
+      else if (hit.kind === "list" && !e.shiftKey && !this.events.onPoint(this.rangeOf(hit), true)) {
+        const { row, column } = this.cursor;
+        if (row !== hit.row || column !== hit.column) this.select(hit.row, hit.column, undefined, false);
+        this.events.onList();
+      } else this.dragSelection(e, hit);
     });
     s.addEventListener("dblclick", (e) => {
       if (inScrollbar(e)) return;
@@ -551,7 +578,7 @@ export class Grid {
     if (extend) {
       const { row, column } = this.cursor;
       this.select(row, column, union(this.rangeOf({ ...hit, row, column }), range), false);
-    } else this.select(range.r1, range.c1, hit.kind === "cell" ? undefined : range, false);
+    } else this.select(range.r1, range.c1, hit.kind === "cell" || hit.kind === "list" ? undefined : range, false);
   }
 
   private dragSelection(event: MouseEvent, first: Hit) {
@@ -693,6 +720,24 @@ export class Grid {
     });
   }
 
+  /** Élargit les colonnes dont un nombre ne tient plus, sur toute la feuille.
+      Sert après un changement de police. */
+  widenNumbers() {
+    const sheet = this.sheet;
+    for (let c = 1; c <= this.lastColumn; c++) {
+      const now = this.columns.sizeOf(c);
+      if (!now) continue;
+      let width = 0;
+      for (const row of this.book.getRowsWithData(sheet, c).slice(0, 2000)) {
+        if (this.book.getCellType(sheet, row, c) !== CELL_NUMBER || this.mergedAt(row, c)) continue;
+        this.ctx.font = fontOf(this.book.getCellStyle(sheet, row, c).style);
+        width = Math.max(width, this.ctx.measureText(this.book.getFormattedCellValue(sheet, row, c)).width);
+      }
+      if (width + 2 * PADDING > now) this.book.setColumnsWidth(sheet, c, c, Math.ceil(width) + 2 * PADDING + 2);
+    }
+    this.reload();
+  }
+
   /** `grow` : agrandit seulement, sans réduire une hauteur choisie. */
   fitRows(index?: number, grow = false) {
     const s = this.selection;
@@ -783,8 +828,14 @@ export class Grid {
     ctx.rect(left, top, right - left, bottom - top);
     ctx.clip();
 
-    const firstColumn = Math.max(1, part.c1 - OVERFLOW);
-    const width = Math.min(LAST_COLUMN, part.c2 + 1) - firstColumn + 1;
+    // Quelques colonnes de plus de chaque côté, pour les textes qui débordent.
+    // Feuille défilée, les colonnes figées et les autres ne sont plus voisines :
+    // chaque volet s'arrête alors à la limite.
+    const fixed = this.frozenColumns;
+    const apart = fixed > 0 && this.scrollX > 0;
+    const firstColumn = Math.max(1, apart && part.c1 > fixed ? fixed + 1 : 1, part.c1 - OVERFLOW);
+    const lastColumn = apart && part.c2 <= fixed ? part.c2 : Math.min(LAST_COLUMN, part.c2 + 1);
+    const width = lastColumn - firstColumn + 1;
     const block = book.getCellsBlock(sheet, part.r1, firstColumn, width, part.r2 - part.r1 + 1);
     const styleOf = (row: number, column: number) =>
       block.styles[block.style_indices[(row - part.r1) * width + column - firstColumn]].style;
@@ -815,13 +866,15 @@ export class Grid {
       const w = this.columns.sizeOf(cell.column);
       if (!h || !w) continue;
       const style = styleOf(cell.row, cell.column);
+      // La flèche prend sa place à droite ; un nombre garde toute la largeur.
+      const arrow = cell.cell_type !== CELL_NUMBER && this.hasArrow(cell.row, cell.column) ? ARROW - PADDING : 0;
       const free = (column: number) =>
         column >= 1 && !filled.has(cell.row * 32768 + column) && !this.mergedAt(cell.row, column);
-      this.paintText(cell.text, style, cell.cell_type, cell.color, this.x(cell.column), this.y(cell.row), w, h, (room) => {
+      this.paintText(cell.text, style, cell.cell_type, cell.color, this.x(cell.column), this.y(cell.row), w - arrow, h, arrow ? undefined : (room) => {
         // Un texte long déborde sur les cellules vides voisines.
         let before = 0;
         let after = 0;
-        for (let c = cell.column + 1; after < room.after && c <= part.c2 + 1 && free(c); c++) after += this.columns.sizeOf(c);
+        for (let c = cell.column + 1; after < room.after && c <= lastColumn && free(c); c++) after += this.columns.sizeOf(c);
         for (let c = cell.column - 1; before < room.before && c >= firstColumn && free(c); c--) before += this.columns.sizeOf(c);
         return { before, after };
       });
@@ -834,6 +887,8 @@ export class Grid {
         }
       }
     }
+
+    this.paintArrows(part);
 
     for (const m of this.merged) {
       const range = { r1: m.row, c1: m.column, r2: m.row + m.height - 1, c2: m.column + m.width - 1 };
@@ -850,6 +905,32 @@ export class Grid {
 
     this.paintSelection();
     ctx.restore();
+  }
+
+  /** Flèches des cellules à liste déroulante. */
+  private paintArrows(part: Range) {
+    if (!this.lists.length) return;
+    const { ctx } = this;
+    const at = this.cursor;
+    ctx.lineWidth = 1.5;
+    ctx.lineCap = ctx.lineJoin = "round";
+    for (let r = part.r1; r <= part.r2; r++) {
+      const h = this.rows.sizeOf(r);
+      if (h < 10) continue;
+      for (let c = part.c1; c <= part.c2; c++) {
+        if (!this.hasArrow(r, c)) continue;
+        const x = this.x(c) + this.columns.sizeOf(c) - ARROW / 2 - 1;
+        const y = this.y(r) + h / 2;
+        ctx.strokeStyle = r === at.row && c === at.column ? COLORS.accent : "#9aa3ad";
+        ctx.beginPath();
+        ctx.moveTo(x - 3.5, y - 1.5);
+        ctx.lineTo(x, y + 2);
+        ctx.lineTo(x + 3.5, y - 1.5);
+        ctx.stroke();
+      }
+    }
+    ctx.lineCap = "butt";
+    ctx.lineJoin = "miter";
   }
 
   private color(color: CellStyle["font"]["color"]) {

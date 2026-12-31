@@ -89,6 +89,13 @@ export async function openPath(path: string): Promise<{ doc: Doc; imported: bool
   return { doc, imported, lost };
 }
 
+/** Vide l'historique d'annulation, après des ajustements faits à l'ouverture. */
+export function clearHistory(doc: Doc = active) {
+  const old = doc.workbook;
+  doc.workbook = readWorkbook(old.toBytes());
+  old.free();
+}
+
 /** À appeler après chaque modification d'un classeur. */
 export function changed(doc: Doc = active) {
   doc.version++;

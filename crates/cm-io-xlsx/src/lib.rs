@@ -4,11 +4,18 @@
 //! la même que celle de l'interface. Un fichier ouvert n'est jamais réécrit :
 //! l'application travaille sur une copie au format .calc.
 
+mod listes;
+
+use std::collections::HashMap;
 use std::io::{Cursor, Read};
 
 use ironcalc::export::save_xlsx_to_writer;
 use ironcalc::import::load_from_xlsx_bytes;
 use ironcalc_base::Model;
+
+/// Police de base de l'application, et celle que le moteur met par défaut.
+const POLICE: &str = "Lexend";
+const POLICE_MOTEUR: &str = "Inter";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Erreur {
@@ -28,9 +35,11 @@ pub struct Import {
 
 /// Lit un classeur Excel. `nom` : nom donné au classeur.
 pub fn importer(contenu: &[u8], nom: &str, fuseau: &str) -> Result<Import, Erreur> {
-    let pertes = pertes(contenu)?;
+    let mut pertes = pertes(contenu)?;
     let mut modele = load_from_xlsx_bytes(contenu, nom, "fr", fuseau, "fr")
         .map_err(|e| Erreur::Lecture(e.to_string()))?;
+    pertes.extend(listes::reprendre(contenu, &mut modele)?);
+    mettre_la_police(&mut modele);
     modele.evaluate();
     Ok(Import {
         octets: modele.to_bytes(),
@@ -38,17 +47,55 @@ pub fn importer(contenu: &[u8], nom: &str, fuseau: &str) -> Result<Import, Erreu
     })
 }
 
+/// Remplace la police la plus employée du classeur par celle de l'application.
+/// Les autres, choisies pour un titre par exemple, sont gardées.
+fn mettre_la_police(modele: &mut Model) {
+    let classeur = &mut modele.workbook;
+    let police = |style: i32| {
+        let xf = classeur.styles.cell_xfs.get(style as usize)?;
+        classeur.styles.fonts.get(xf.font_id as usize)
+    };
+    let mut nombre: HashMap<&str, usize> = HashMap::new();
+    for feuille in &classeur.worksheets {
+        for (_, _, cellule) in feuille.sheet_data.cells() {
+            if let Some(p) = police(cellule.get_style()) {
+                *nombre.entry(p.name.as_str()).or_default() += 1;
+            }
+        }
+    }
+    let base = nombre
+        .into_iter()
+        .max_by_key(|(nom, n)| (*n, *nom))
+        .map(|(nom, _)| nom.to_string());
+    // Police du style « Normal », celle des cellules vides.
+    let normale = police(0).map(|p| p.name.clone());
+    for p in &mut classeur.styles.fonts {
+        let symboles = p.name.contains("dings") || p.name == "Symbol";
+        if !symboles && (Some(&p.name) == base.as_ref() || Some(&p.name) == normale.as_ref()) {
+            p.name = POLICE.into();
+        }
+    }
+}
+
 /// Convertit un classeur du moteur en fichier Excel.
 pub fn exporter(octets: &[u8]) -> Result<Vec<u8>, Erreur> {
     let mut modele = Model::from_bytes(octets, "fr").map_err(Erreur::Ecriture)?;
+    let validations = listes::extraire(&mut modele)?;
+    for p in &mut modele.workbook.styles.fonts {
+        if p.name == POLICE_MOTEUR {
+            p.name = POLICE.into();
+        }
+    }
     modele.evaluate();
-    save_xlsx_to_writer(&modele, Cursor::new(Vec::new()))
+    let excel = save_xlsx_to_writer(&modele, Cursor::new(Vec::new()))
         .map(Cursor::into_inner)
-        .map_err(|e| Erreur::Ecriture(e.to_string()))
+        .map_err(|e| Erreur::Ecriture(e.to_string()))?;
+    listes::ecrire(excel, &validations)
 }
 
-/// Éléments d'un fichier Excel que le moteur ne reprend pas.
-pub fn pertes(contenu: &[u8]) -> Result<Vec<String>, Erreur> {
+/// Éléments d'un fichier Excel que le moteur ne reprend pas, hors listes
+/// déroulantes et règles de saisie.
+fn pertes(contenu: &[u8]) -> Result<Vec<String>, Erreur> {
     let mut archive = zip::ZipArchive::new(Cursor::new(contenu))
         .map_err(|e| Erreur::Lecture(e.to_string()))?;
     let noms: Vec<String> = archive.file_names().map(str::to_string).collect();
@@ -91,7 +138,7 @@ pub fn pertes(contenu: &[u8]) -> Result<Vec<String>, Erreur> {
     if noms.iter().any(|n| n == "xl/vbaProject.bin") {
         liste.push("les macros".into());
     }
-    let (mut validation, mut protection) = (false, false);
+    let mut protection = false;
     for nom in noms.iter().filter(|n| n.starts_with("xl/worksheets/sheet")) {
         let mut texte = Vec::new();
         archive
@@ -100,11 +147,7 @@ pub fn pertes(contenu: &[u8]) -> Result<Vec<String>, Erreur> {
             .read_to_end(&mut texte)
             .map_err(|e| Erreur::Lecture(e.to_string()))?;
         let texte = String::from_utf8_lossy(&texte);
-        validation |= texte.contains("dataValidation");
         protection |= texte.contains("<sheetProtection");
-    }
-    if validation {
-        liste.push("les listes déroulantes et les règles de saisie".into());
     }
     if protection {
         liste.push("la protection des feuilles".into());

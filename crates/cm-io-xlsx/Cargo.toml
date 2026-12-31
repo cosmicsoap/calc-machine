@@ -8,5 +8,6 @@ rust-version.workspace = true
 [dependencies]
 ironcalc.workspace = true
 ironcalc_base.workspace = true
+roxmltree.workspace = true
 thiserror.workspace = true
 zip.workspace = true

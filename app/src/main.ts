@@ -13,6 +13,7 @@ import { Grid, type Hit } from "./feuilles/grille";
 import { SheetPanel } from "./feuilles/panneau";
 import { Editor } from "./feuilles/saisie";
 import * as files from "./fichiers";
+import { choices, forgetDeleted, parseSource, removeLists, setList, sourceName, sourceOf, type Source } from "./listes";
 import {
   LAST_COLUMN,
   LAST_ROW,
@@ -51,12 +52,15 @@ const grid: Grid = new Grid($("grid"), {
     updateToolbar();
   },
   onEdit: () => editor.open(),
+  onList: () => editor.toggleList(),
   onMenu: (event, hit) => gridMenu(event, hit),
   onPoint: (range, done) => editor.point(range, done),
   onScroll: () => editor.place(),
   onError: showError,
 });
-const editor: Editor = new Editor(grid, $("formula"), $("name-box"), book);
+const editor: Editor = new Editor(grid, $("formula"), $("name-box"), book, (text) => {
+  void ask("Valeur refusée", `« ${text} » n'est pas dans la liste déroulante de cette cellule.`, [["", "OK"]]);
+});
 const panel = new SheetPanel($("sheet-list"), {
   book,
   leave: () => editor.commit(),
@@ -125,11 +129,27 @@ async function openFile() {
   if (path) await openPath(path);
 }
 
+/** Élargit les colonnes trop étroites dans toutes les feuilles. */
+function widenAll() {
+  const start = grid.sheet;
+  for (let i = 0; i < book().getWorksheetsProperties().length; i++) {
+    book().setSelectedSheet(i);
+    refresh();
+    grid.widenNumbers();
+  }
+  book().setSelectedSheet(start);
+  docs.clearHistory();
+  docs.changed();
+  refresh();
+}
+
 async function openPath(path: string) {
   try {
     const { doc, imported, lost } = await docs.openPath(path);
     refresh();
     if (!imported) return;
+    // Lexend, plus large que la police du fichier, ne doit pas masquer un nombre.
+    widenAll();
     const p = (text: string) => Object.assign(document.createElement("p"), { textContent: text });
     const body: HTMLElement[] = [p(`Vous travaillez sur une copie de « ${doc.name} ». Le fichier Excel d'origine ne sera pas modifié.`)];
     if (lost.length) {
@@ -436,6 +456,7 @@ function rowsAction(kind: "insertBefore" | "insertAfter" | "delete" | "hide" | "
   const s = grid.selection;
   const n = s.r2 - s.r1 + 1;
   grid.change(() => {
+    if (kind === "delete") forgetDeleted(book(), grid.sheet, { r1: s.r1, r2: s.r2, c1: 1, c2: LAST_COLUMN });
     if (kind === "insertBefore") book().insertRows(grid.sheet, s.r1, n);
     else if (kind === "insertAfter") book().insertRows(grid.sheet, s.r2 + 1, n);
     else if (kind === "delete") book().deleteRows(grid.sheet, s.r1, n);
@@ -447,11 +468,50 @@ function columnsAction(kind: "insertBefore" | "insertAfter" | "delete" | "hide" 
   const s = grid.selection;
   const n = s.c2 - s.c1 + 1;
   grid.change(() => {
+    if (kind === "delete") forgetDeleted(book(), grid.sheet, { r1: 1, r2: LAST_ROW, c1: s.c1, c2: s.c2 });
     if (kind === "insertBefore") book().insertColumns(grid.sheet, s.c1, n);
     else if (kind === "insertAfter") book().insertColumns(grid.sheet, s.c2 + 1, n);
     else if (kind === "delete") book().deleteColumns(grid.sheet, s.c1, n);
     else book().setColumnsHidden(grid.sheet, s.c1, s.c2, kind === "hide");
   });
+}
+
+/** Crée, modifie ou retire la liste déroulante de la sélection. */
+async function editList() {
+  const { sheet, selection } = grid;
+  const { row, column } = grid.cursor;
+  const list = grid.listAt(row, column);
+  const from = list && sourceOf(book(), list);
+  const form = document.createElement("div");
+  form.className = "list-form";
+  form.innerHTML = `
+    <label><span>Choix, un par ligne</span><textarea id="list-values"></textarea></label>
+    <label><span>Ou les cellules qui contiennent les choix</span><input type="text" id="list-range" placeholder="Listes!A2:A20" autocomplete="off" spellcheck="false" /></label>
+    <label><input type="checkbox" id="list-strict" /> Refuser les autres valeurs</label>`;
+  const values = form.querySelector<HTMLTextAreaElement>("#list-values")!;
+  const range = form.querySelector<HTMLInputElement>("#list-range")!;
+  const strict = form.querySelector<HTMLInputElement>("#list-strict")!;
+  if (from) range.value = sourceName(book(), sheet, from);
+  else if (list) values.value = choices(book(), list).map((c) => c.label).join("\n");
+  strict.checked = list?.strict ?? true;
+  const answer = ask(`Liste déroulante en ${rangeName(selection)}`, [form], [
+    ["", "Annuler"],
+    ...(list ? [["remove", "Retirer la liste"] as [string, string]] : []),
+    ["ok", list ? "Modifier" : "Créer"],
+  ]);
+  (from ? range : values).focus();
+  const chosen = await answer;
+  if (chosen === "remove") grid.change(() => removeLists(book(), sheet, selection));
+  if (chosen !== "ok") return;
+  const lines = [...new Set(values.value.split("\n").map((v) => v.trim()).filter(Boolean))];
+  const text = range.value.trim();
+  let source: Source | null = lines.length ? { values: lines } : null;
+  if (text) source = parseSource(book(), sheet, text);
+  if (!source) {
+    showError(text ? `« ${text} » ne désigne pas des cellules de ce classeur. Exemple : Listes!A2:A20` : "La liste est vide.");
+    return;
+  }
+  grid.change(() => setList(book(), sheet, selection, source, strict.checked));
 }
 
 const freeze = (rows: number, columns: number) =>
@@ -674,6 +734,7 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       SEP,
       { label: "Feuille", action: () => panel.add() },
       { label: "Somme", action: sum },
+      { label: "Liste déroulante…", action: () => void editList() },
     ],
   },
   {

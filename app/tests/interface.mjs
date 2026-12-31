@@ -278,6 +278,122 @@ await test("un échec d'enregistrement se voit", async (page, { type }) => {
   await page.waitForFunction(() => /Brouillon/.test(document.querySelector("#save-status").textContent));
 });
 
+await test("volets figés : les colonnes défilées ne les recouvrent pas", async (page, { type, go }) => {
+  await type("A2", "un", "deux", "trois");
+  await type("B2", "x", "y", "z");
+  for (const c of ["C", "D", "E"]) await type(`${c}1`, `Titre ${c}`, `texte assez long pour déborder ${c}`, `autre ${c}`);
+  await go("C1");
+  await page.locator('[data-action="bold"]').click();
+  await page.locator("#fill-color").evaluate((e) => {
+    e.value = "#202a35";
+    e.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await go("B1");
+  await page.locator(".menubar-item", { hasText: "Affichage" }).click();
+  await page.locator(".menu-item", { hasText: "Figer" }).hover();
+  await page.locator(".menu-item", { hasText: "Jusqu'à la ligne" }).click();
+  await go("H9");
+  const box = await page.locator("#grid").boundingBox();
+  const shot = async (left) => {
+    await page.locator("#grid").evaluate((e, x) => (e.scrollLeft = x), left);
+    await page.waitForTimeout(100);
+    // En-têtes, puis colonnes A et B (90 px chacune), sans le trait de séparation.
+    return (await page.screenshot({ clip: { x: box.x, y: box.y, width: 46 + 178, height: 140 } })).toString("base64");
+  };
+  const still = await shot(0);
+  for (const left of [35, 100, 230]) assert.equal(await shot(left), still, `défilé de ${left} px`);
+});
+
+const createList = async (page, text, { range = false, strict = true } = {}) => {
+  await page.locator(".menubar-item", { hasText: "Insertion" }).click();
+  await page.locator(".menu-item", { hasText: "Liste déroulante" }).click();
+  await page.fill(range ? "#list-range" : "#list-values", text);
+  await page.setChecked("#list-strict", strict);
+  await page.click("#message button.primary");
+  await page.waitForTimeout(100);
+};
+const clickArrow = async (page, column, row) => {
+  const box = await page.locator("#grid").boundingBox();
+  await page.mouse.click(box.x + 46 + 90 * column - 9, box.y + 24 + 25 * (row - 0.5));
+};
+
+await test("liste déroulante : créer, choisir, refuser", async (page, { go, k, content }) => {
+  await go("B2:B5");
+  await createList(page, "Écarté\nPostulé\nEn attente");
+  await clickArrow(page, 2, 3);
+  assert.deepEqual(await page.locator(".choice-menu .label").allTextContents(), ["Écarté", "Postulé", "En attente"]);
+  await page.locator(".choice-menu .menu-item", { hasText: "Postulé" }).click();
+  assert.equal(await content("B3"), "Postulé");
+  // Au clavier : la saisie filtre, sans tenir compte des accents.
+  await go("B4");
+  await k.type("eca");
+  assert.deepEqual(await page.locator(".choice-menu .label").allTextContents(), ["Écarté"]);
+  await k.press("Enter");
+  assert.equal(await content("B4"), "Écarté");
+  await go("B4");
+  await k.press("Alt+ArrowDown");
+  await k.press("ArrowDown");
+  await k.press("Enter");
+  assert.equal(await content("B4"), "Postulé");
+  await go("B5");
+  await k.type("autre");
+  await k.press("Enter");
+  assert.match(await page.textContent("#message-body"), /« autre » n'est pas dans la liste/);
+  await page.click("#message button.primary");
+  assert.equal(await content("B5"), "");
+  // Hors de la liste, tout est accepté.
+  await go("B6");
+  await k.type("autre");
+  await k.press("Enter");
+  assert.equal(await content("B6"), "autre");
+});
+
+await test("liste déroulante : plage d'une autre feuille, lignes insérées", async (page, { type, go, k, content }) => {
+  const labels = () => page.locator(".choice-menu .label").allTextContents();
+  await page.click("#sheet-add");
+  await type("A1", "Lyon", "Nice");
+  await page.locator(".tab-row").first().click();
+  await go("C1:C3");
+  await createList(page, "Feuil2!A1:A5", { range: true, strict: false });
+  await clickArrow(page, 3, 1);
+  assert.deepEqual(await labels(), ["Lyon", "Nice"]);
+  await k.press("Escape");
+  // Une ligne et un choix de plus dans la feuille des choix.
+  await page.locator(".tab-row").nth(1).click();
+  await go("A2");
+  await page.locator(".menubar-item", { hasText: "Insertion" }).click();
+  await page.locator(".menu-item", { hasText: "ligne" }).first().click();
+  await type("A2", "Metz");
+  await page.locator(".tab-row").first().click();
+  await go("A1");
+  await page.locator(".menubar-item", { hasText: "Insertion" }).click();
+  await page.locator(".menu-item", { hasText: "ligne" }).first().click();
+  await go("C4");
+  await k.press("Alt+ArrowDown");
+  assert.deepEqual(await labels(), ["Lyon", "Metz", "Nice"]);
+  await k.press("Escape");
+  await go("C1");
+  await k.press("Alt+ArrowDown");
+  assert.equal(await page.locator(".choice-menu").isVisible(), false);
+  await go("C2");
+  await k.type("Paris");
+  await k.press("Enter");
+  assert.equal(await content("C2"), "Paris");
+  // Retirer la liste d'une seule cellule.
+  await go("C3");
+  await page.locator(".menubar-item", { hasText: "Insertion" }).click();
+  await page.locator(".menu-item", { hasText: "Liste déroulante" }).click();
+  assert.equal(await page.inputValue("#list-range"), "Feuil2!A1:A6");
+  await page.locator("#message button", { hasText: "Retirer" }).click();
+  await page.waitForTimeout(100);
+  for (const [cell, on] of [["C2", true], ["C3", false], ["C4", true]]) {
+    await go(cell);
+    await k.press("Alt+ArrowDown");
+    assert.equal(await page.locator(".choice-menu").isVisible(), on, cell);
+    await k.press("Escape");
+  }
+});
+
 await browser.close();
 await server.close();
 console.log(failures ? `${failures} échec(s)` : "Tout passe");
