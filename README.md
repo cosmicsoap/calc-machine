@@ -11,6 +11,7 @@ pour Mac, Windows et Linux.
 - `crates/cm-io-xlsx` : ouverture et export Excel, liste de ce qui n'est pas repris
 - `app/src-tauri` : application Tauri 2
 - `app/src` : interface TypeScript sans framework ; `moteur.ts` est le seul module qui parle à IronCalc
+- `app/src/tables.ts` et `app/src/tables/` : tables typées. Une table est une feuille ordinaire du moteur ; ses réglages sont dans une règle conditionnelle sans effet (`cm.table`) en A1
 - `app/tests` : tests d'interface
 
 Les versions Rust et npm d'IronCalc doivent rester identiques : elles
@@ -25,7 +26,7 @@ s'échangent le classeur sous forme binaire.
 ## Tester
 
     cargo test
-    cd app && npx vite build && node tests/interface.mjs
+    cd app && npx vite build && npm test
 
 ## Fabriquer les applications
 

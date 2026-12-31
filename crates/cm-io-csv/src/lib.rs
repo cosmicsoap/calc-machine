@@ -11,6 +11,7 @@ mod valeurs;
 use std::collections::HashMap;
 
 use ironcalc_base::cell::CellValue;
+use ironcalc_base::cf_types::CfRule;
 use ironcalc_base::formatter::lexer::is_likely_date_number_format;
 use ironcalc_base::Model;
 
@@ -242,11 +243,17 @@ pub fn exporter(
     m.evaluate();
     // Fichier anglais : le séparateur est la virgule, la décimale le point.
     let point = separateur == ',';
-    let taille = m.workbook.worksheet(feuille)?.dimension();
+    let f = m.workbook.worksheet(feuille)?;
+    let taille = f.dimension();
+    // La première colonne d'une table, masquée, ne contient que son nombre de lignes.
+    let table = f.conditional_formatting.iter().any(|r| {
+        matches!(&r.cf_rule, CfRule::Formula { formula, .. } if formula.contains("\"cm.table\""))
+    });
+    let premiere = if table { 2 } else { 1 };
     let mut lignes: Vec<Vec<String>> = Vec::new();
     for row in 1..=taille.max_row {
         let mut ligne = Vec::new();
-        for column in 1..=taille.max_column {
+        for column in premiere..=taille.max_column {
             let valeur = m.get_cell_value_by_index(feuille, row, column)?;
             ligne.push(match valeur {
                 CellValue::None => String::new(),
@@ -445,5 +452,20 @@ mod tests {
             "{}",
             ecrit(',', false)
         );
+    }
+
+    /// La première colonne d'une table ne sert qu'à l'application.
+    #[test]
+    fn exporte_une_table() {
+        let i = importer(b"3;Nom\r\n;a\r\n", "x", "UTC", &Options::default()).unwrap();
+        let mut m = Model::from_bytes(&i.octets, "fr").unwrap();
+        let regle = ironcalc_base::cf_types::CfRuleInput::Formula {
+            formula: "=ET(FAUX;\"cm.table\";\"{}\")".into(),
+            format: Default::default(),
+            stop_if_true: false,
+        };
+        m.add_conditional_formatting(0, "A1", regle).unwrap();
+        let csv = exporter(&m.to_bytes(), 0, ',', false).unwrap();
+        assert_eq!(String::from_utf8(csv).unwrap(), "Nom\r\na\r\n");
     }
 }

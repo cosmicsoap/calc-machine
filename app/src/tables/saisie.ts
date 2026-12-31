@@ -1,0 +1,262 @@
+// Contenu et saisie d'une valeur de table, dans la grille ou dans une fiche.
+
+import type { Workbook } from "../moteur";
+import { cellInput, cellText, isChecked, isInvalid, linkChoices, parseDate, splitChoices, type Column, type Table } from "../tables";
+import { compareText } from "../tri";
+
+const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text) el.textContent = text;
+  return el;
+}
+
+/** Pastille d'un choix. Sa couleur suit sa place dans la liste des choix. */
+function chip(column: Column, value: string) {
+  const el = element("span", "tv-chip", value);
+  el.dataset.tint = String(Math.max(0, column.options?.indexOf(value) ?? 0) % 8);
+  return el;
+}
+
+/** Remplit un élément avec la valeur d'une cellule. */
+export function renderValue(el: HTMLElement, book: Workbook, table: Table, column: Column, row: number) {
+  const text = cellText(book, table, column, row);
+  el.classList.toggle("invalid", isInvalid(book, table, column, row));
+  el.classList.toggle("number", column.type === "nombre");
+  el.title = el.classList.contains("invalid") && !column.formula ? "Cette valeur ne correspond pas au type de la colonne" : text;
+  if (column.type === "case") {
+    const on = isChecked(book, table, column, row);
+    const box = element("span", "tv-check", on ? "✓" : "");
+    box.role = "checkbox";
+    box.ariaChecked = String(on);
+    el.title = "";
+    el.replaceChildren(box);
+  } else if (column.type === "choix" && text) el.replaceChildren(chip(column, text));
+  else if (column.type === "choixMultiples" && text) el.replaceChildren(...splitChoices(text).map((v) => chip(column, v)));
+  else if (column.type === "reference" && text) el.replaceChildren(element("span", "tv-link", text));
+  else el.textContent = text;
+}
+
+export interface EditResult {
+  text: string;
+  link?: number;
+}
+
+interface Option {
+  label: string;
+  link?: number;
+}
+
+/** Champ caché sous la cellule active : il a le clavier, et devient le champ de
+    saisie dès le premier caractère, accent composé compris. */
+export interface Sink {
+  root: HTMLElement;
+  input: HTMLTextAreaElement;
+}
+
+export function newSink(): Sink {
+  const root = element("div", "tv-field idle");
+  const input = element("textarea");
+  input.rows = 1;
+  input.wrap = "off";
+  input.autocomplete = "off";
+  input.ariaLabel = "Cellule";
+  root.append(input);
+  return { root, input };
+}
+
+/** Champ de saisie d'une cellule, avec sa liste ou son calendrier. */
+export class CellField {
+  readonly root: HTMLElement;
+  readonly input: HTMLTextAreaElement;
+  private readonly list = element("div", "menu tv-list");
+  private readonly options: Option[] = [];
+  private shown: Option[] = [];
+  private at = -1;
+  private month = new Date();
+  private link: number | undefined;
+  private readonly original: string;
+
+  constructor(
+    book: Workbook,
+    table: Table,
+    private readonly column: Column,
+    row: number | null,
+    private readonly events: {
+      /** `move` : sens du déplacement après la validation. */
+      done: (result: EditResult | null, move?: "down" | "up" | "left" | "right") => void;
+    },
+    text?: string,
+    /** Champ caché où la frappe a déjà commencé. */
+    private readonly sink?: Sink,
+  ) {
+    ({ root: this.root, input: this.input } = sink ?? newSink());
+    this.root.classList.remove("idle");
+    this.original = row ? cellInput(book, table, column, row) : "";
+    this.input.spellcheck = column.type === "texte";
+    if (!sink) this.input.value = text ?? this.original;
+    this.input.ariaLabel = column.name;
+    this.root.append(this.list);
+    if (column.type === "reference") this.options = linkChoices(book, column).map(({ row: link, label }) => ({ label, link })).sort((a, b) => compareText(a.label, b.label));
+    if (column.type === "choix" || column.type === "choixMultiples") this.options = (column.options ?? []).map((label) => ({ label }));
+    const day = parseDate(this.input.value);
+    if (day) this.month = new Date(Number(day.slice(6)), Number(day.slice(3, 5)) - 1, 1);
+    this.input.addEventListener("input", () => {
+      this.at = -1;
+      this.link = undefined;
+      this.show(true);
+    });
+    this.input.addEventListener("keydown", (e) => this.key(e));
+    this.list.addEventListener("mousedown", (e) => e.preventDefault());
+    this.show(text !== undefined || !!sink);
+  }
+
+  private get multiple() {
+    return this.column.type === "choixMultiples";
+  }
+
+  focus() {
+    if (!this.sink) {
+      this.input.focus({ preventScroll: true });
+      this.input.setSelectionRange(this.input.value.length, this.input.value.length);
+      if (this.options.length && !this.multiple) this.input.select();
+    }
+    // La liste s'ouvre au-dessus quand la place manque en dessous.
+    const box = this.root.getBoundingClientRect();
+    this.root.classList.toggle("up", box.bottom + 230 > window.innerHeight && box.top > 260);
+  }
+
+  /** Valeur saisie, `null` si rien n'a changé. */
+  result(): EditResult | null {
+    const text = this.input.value;
+    if (this.link) return { text, link: this.link };
+    return text === this.original ? null : { text };
+  }
+
+  private show(typing: boolean) {
+    const { type } = this.column;
+    if (type === "date") return this.showCalendar();
+    if (!["choix", "choixMultiples", "reference"].includes(type)) {
+      this.list.hidden = true;
+      return;
+    }
+    const chosen = this.multiple ? splitChoices(this.input.value) : [];
+    const last = this.multiple ? (this.input.value.split(",").at(-1) ?? "").trim() : this.input.value.trim();
+    // Une valeur entière est affichée avec tous les autres choix.
+    const whole = !typing || this.options.some((o) => o.label === last);
+    this.shown = whole ? this.options : this.options.filter((o) => plain(o.label).includes(plain(last)));
+    const rows = this.shown.slice(0, 200).map((option, i) => {
+      const row = element("button", "menu-item");
+      row.type = "button";
+      row.tabIndex = -1;
+      row.classList.toggle("on", i === this.at);
+      const on = this.multiple ? chosen.includes(option.label) : option.label === this.original;
+      row.append(element("span", "check", on ? "✓" : ""), type === "reference" ? element("span", "label", option.label) : chip(this.column, option.label));
+      row.addEventListener("click", () => this.choose(option));
+      return row;
+    });
+    if (!whole && last && type !== "reference") {
+      const add = element("div", "tv-hint", `Entrée ajoute « ${last} » aux choix`);
+      rows.push(add as unknown as HTMLButtonElement);
+    } else if (!rows.length) rows.push(element("div", "tv-hint", type === "reference" ? "Aucune ligne à lier" : "Écrivez un premier choix") as unknown as HTMLButtonElement);
+    this.list.hidden = false;
+    this.list.replaceChildren(...rows);
+    this.list.querySelector(".on")?.scrollIntoView({ block: "nearest" });
+  }
+
+  private choose(option: Option) {
+    if (!this.multiple) {
+      this.input.value = option.label;
+      this.link = option.link;
+      this.events.done(option.link ? { text: option.label, link: option.link } : this.result());
+      return;
+    }
+    // Retire le début de mot tapé, puis ajoute ou retire le choix.
+    const known = new Set(this.options.map((o) => o.label));
+    const values = splitChoices(this.input.value).filter((v) => known.has(v));
+    const at = values.indexOf(option.label);
+    if (at < 0) values.push(option.label);
+    else values.splice(at, 1);
+    this.input.value = values.join(", ");
+    this.show(false);
+  }
+
+  private showCalendar() {
+    const typed = parseDate(this.input.value);
+    const year = this.month.getFullYear();
+    const month = this.month.getMonth();
+    const head = element("div", "tv-month");
+    const step = (label: string, title: string, by: number) => {
+      const button = element("button", "", label);
+      button.type = "button";
+      button.tabIndex = -1;
+      button.title = title;
+      button.addEventListener("click", () => {
+        this.month = new Date(year, month + by, 1);
+        this.showCalendar();
+      });
+      return button;
+    };
+    head.append(step("‹", "Mois précédent", -1), element("span", "", this.month.toLocaleDateString("fr-FR", { month: "long", year: "numeric" })), step("›", "Mois suivant", 1));
+    const days = element("div", "tv-days");
+    for (const name of ["L", "M", "M", "J", "V", "S", "D"]) days.append(element("span", "", name));
+    const shift = (new Date(year, month, 1).getDay() + 6) % 7;
+    for (let i = 0; i < 42; i++) {
+      const day = new Date(year, month, 1 - shift + i);
+      const text = day.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric" });
+      const button = element("button", "", String(day.getDate()));
+      button.type = "button";
+      button.tabIndex = -1;
+      button.title = text;
+      button.classList.toggle("other", day.getMonth() !== month);
+      button.classList.toggle("on", text === typed);
+      button.classList.toggle("today", day.toDateString() === new Date().toDateString());
+      button.addEventListener("click", () => {
+        this.input.value = text;
+        this.events.done(this.result());
+      });
+      days.append(button);
+    }
+    this.list.hidden = false;
+    this.list.classList.add("tv-calendar");
+    this.list.replaceChildren(head, days);
+  }
+
+  private key(e: KeyboardEvent) {
+    if (e.isComposing) return;
+    e.stopPropagation();
+    if (e.key === "Escape") {
+      e.preventDefault();
+      this.events.done(null);
+    } else if (e.key === "Enter" || e.key === "Tab") {
+      e.preventDefault();
+      const option = this.shown[this.at];
+      if (option && e.key === "Enter" && this.multiple) {
+        this.at = -1;
+        return this.choose(option);
+      }
+      if (option) {
+        this.input.value = option.label;
+        this.link = option.link;
+      } else if (this.column.type === "reference" && this.input.value.trim()) {
+        // Le début d'un nom suffit s'il ne laisse qu'une ligne.
+        const typed = plain(this.input.value.trim());
+        const exact = this.options.filter((o) => plain(o.label) === typed);
+        const found = exact.length ? exact : this.shown;
+        if (this.input.value !== this.original && (found.length === 1 || exact.length)) {
+          this.input.value = found[0].label;
+          this.link = found[0].link;
+        }
+      }
+      const move = e.key === "Tab" ? (e.shiftKey ? "left" : "right") : e.shiftKey ? "up" : "down";
+      this.events.done(this.result(), move);
+    } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && this.shown.length) {
+      e.preventDefault();
+      const n = Math.min(this.shown.length, 200);
+      this.at = this.at < 0 && e.key === "ArrowUp" ? n - 1 : (this.at + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
+      this.show(true);
+    }
+  }
+}

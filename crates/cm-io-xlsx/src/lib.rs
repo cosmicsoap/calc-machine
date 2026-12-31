@@ -81,9 +81,25 @@ fn mettre_la_police(modele: &mut Model) {
 
 /// Convertit un classeur du moteur en fichier Excel.
 pub fn exporter(octets: &[u8]) -> Result<Vec<u8>, Erreur> {
+    convertir(octets, false)
+}
+
+/// Copie Excel rangée dans un classeur `.calc` : elle garde en plus les réglages
+/// des tables (règles « cm.table »), qui ne serviraient à rien dans Excel.
+pub fn exporter_copie(octets: &[u8]) -> Result<Vec<u8>, Erreur> {
+    convertir(octets, true)
+}
+
+fn convertir(octets: &[u8], tables: bool) -> Result<Vec<u8>, Erreur> {
     let mut modele = Model::from_bytes(octets, "fr").map_err(Erreur::Ecriture)?;
     let graphiques = graphiques::extraire(&mut modele);
     let validations = listes::extraire(&mut modele)?;
+    if !tables {
+        for f in &mut modele.workbook.worksheets {
+            f.conditional_formatting
+                .retain(|r| listes::arguments(&r.cf_rule, "cm.table").is_none());
+        }
+    }
     for p in &mut modele.workbook.styles.fonts {
         if p.name == POLICE_MOTEUR {
             p.name = POLICE.into();

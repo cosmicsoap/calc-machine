@@ -238,6 +238,7 @@ await test("lignes, colonnes et volets", async (page, { type, go, menu, content 
 await test("feuilles : ajouter, renommer, formule entre feuilles, supprimer", async (page, { type, k, shown }) => {
   await type("A1", "7");
   await page.click("#sheet-add");
+  await page.locator(".menu-item", { has: page.locator('.label:text-is("Feuille")') }).last().click();
   await page.locator(".tab-row.active").dblclick();
   await k.type("Résumé");
   await k.press("Enter");
@@ -493,6 +494,7 @@ await test("liste déroulante : créer, choisir, refuser", async (page, { go, k,
 await test("liste déroulante : plage d'une autre feuille, lignes insérées", async (page, { type, go, k, content }) => {
   const labels = () => page.locator(".choice-menu .label").allTextContents();
   await page.click("#sheet-add");
+  await page.locator(".menu-item", { has: page.locator('.label:text-is("Feuille")') }).last().click();
   await type("A1", "Lyon", "Nice");
   await page.locator(".tab-row").first().click();
   await go("C1:C3");
@@ -656,6 +658,7 @@ await test("rechercher et remplacer", async (page, { k, go, menu, shown, content
   assert.deepEqual(await lines(page, k, go, "B2:B5"), ["Paris", "Lyon", "Paris", "Nantes"]);
   // Dans une autre feuille.
   await page.click("#sheet-add");
+  await page.locator(".menu-item", { has: page.locator('.label:text-is("Feuille")') }).last().click();
   await go("C3");
   await k.press("Control+f");
   await page.fill("#find-input", "nantes");
@@ -832,6 +835,189 @@ await test("mise à jour : proposée, enregistre avant d'installer", async (page
   await page.click("#message button.primary");
   await page.waitForFunction(() => /mise à jour est annulée/.test(document.querySelector("#message-body").textContent));
   assert.ok(!(await calls()).includes("plugin:updater|install"));
+});
+
+/** Crée une table « Clients » (Nom, Ville) puis « Factures » (Objet, Montant, Statut, Client). */
+async function withTables(page, { k, menu, type }) {
+  await type("A1", "Nom", "Durand", "Martin", "Petit");
+  await type("B1", "Ville", "Lyon", "Paris", "Nantes");
+  await menu("Données", "Créer une table avec ce tableau…");
+  await k.type("Clients");
+  await k.press("Enter");
+  await page.waitForSelector("#table-view .tv-row");
+  await menu("Insertion", "Feuille");
+  await type("A1", "Objet", "Affiche", "Logo", "Site");
+  await type("B1", "Montant", "100", "250,5", "1000");
+  await type("C1", "Statut", "Payé", "Envoyé", "Payé");
+  await menu("Données", "Créer une table avec ce tableau…");
+  await k.type("Factures");
+  await k.press("Enter");
+  await page.waitForFunction(() => document.querySelector(".tv-head")?.textContent.includes("Montant"));
+}
+const cell = (page, row, column) => page.locator(`.tv-row:nth-child(${row}) .tv-cell`).nth(column - 1);
+const column = async (page, name, value, ...more) => {
+  await page.fill("#column-name", name);
+  await page.selectOption("#column-type", value);
+  for (const [id, v] of more) await (id === "column-calculated" ? page.check(`#${id}`) : (await page.locator(`#${id}`).evaluate((e) => e.tagName)) === "SELECT" ? page.selectOption(`#${id}`, v) : page.fill(`#${id}`, v));
+  await page.click("#message button.primary");
+  await page.waitForTimeout(60);
+};
+
+await test("table : création, saisie, clavier et annulation", async (page, { k, menu }) => {
+  await page.click("#sheet-add");
+  await page.locator(".menu-item", { hasText: "Colonnes typées" }).click();
+  await page.waitForSelector("#table-view .tv-row.new");
+  assert.equal(await page.locator(".formula-row").isVisible(), false);
+  await k.type("être");
+  await k.press("Tab");
+  await k.type("deux");
+  await k.press("Enter");
+  await cell(page, 1, 1).click();
+  assert.equal(await cell(page, 1, 1).textContent(), "être");
+  assert.equal(await cell(page, 1, 2).textContent(), "deux");
+  await k.press("Delete");
+  assert.equal(await cell(page, 1, 1).textContent(), "");
+  await k.press("Control+z");
+  assert.equal(await cell(page, 1, 1).textContent(), "être");
+  // Copier une plage et la coller sur la ligne « + ».
+  await k.press("Shift+ArrowRight");
+  await k.press("Control+c");
+  await page.locator(".tv-row.new .tv-cell").first().click();
+  await k.press("Control+v");
+  assert.equal(await cell(page, 2, 2).textContent(), "deux");
+  assert.match(await page.textContent(".tv-foot"), /2 lignes/);
+  await cell(page, 1, 1).click({ button: "right" });
+  await page.locator(".menu-item", { hasText: "Supprimer la ligne" }).click();
+  assert.match(await page.textContent(".tv-foot"), /1 ligne/);
+  await menu("Édition", "Annuler");
+  assert.match(await page.textContent(".tv-foot"), /2 lignes/);
+});
+
+await test("table : depuis un tableau, lien, formule et feuille", async (page, t) => {
+  await withTables(page, t);
+  const { k, type, shown } = t;
+  assert.equal(await cell(page, 2, 2).textContent(), "250,5");
+  await page.click(".tv-add");
+  await column(page, "Client", "reference", ["column-target", { label: "Clients" }]);
+  await cell(page, 1, 4).click();
+  await k.type("mar");
+  await k.press("Enter");
+  assert.equal(await cell(page, 1, 4).textContent(), "Martin");
+  await page.click(".tv-add");
+  await column(page, "TTC", "nombre", ["column-calculated", true], ["column-formula", "[Montant]*1,2"]);
+  assert.equal(await cell(page, 1, 5).textContent(), "120");
+  await page.click(".tv-add");
+  await column(page, "Lieu", "texte", ["column-calculated", true], ["column-formula", "[Client].[Ville]"]);
+  assert.equal(await cell(page, 1, 6).textContent(), "Paris");
+  // La fiche du client montre ses factures.
+  await cell(page, 1, 1).click();
+  await k.press("Shift+Enter");
+  await page.locator(".tv-go").click();
+  assert.equal(await page.textContent(".tv-card h2"), "Martin");
+  assert.match(await page.textContent(".tv-linked"), /Affiche/);
+  await page.locator(".sheet-row, .tab-row", { hasText: "Feuil1" }).first().click();
+  await type("E1", "=SOMME(Factures.Montant)");
+  assert.equal(await shown("E1"), "1350,5");
+});
+
+await test("table : vues, filtre, tri, groupes et fiches", async (page, t) => {
+  await withTables(page, t);
+  const { k, menu } = t;
+  const names = () => page.locator(".tv-row.row .tv-cell:nth-child(2)").allTextContents();
+  await menu("Données", "Trier…");
+  await page.locator(".tv-condition select").first().selectOption({ label: "Montant" });
+  await page.locator(".tv-condition select").nth(1).selectOption("down");
+  await page.click("#message button.primary");
+  await page.waitForTimeout(60);
+  assert.deepEqual(await names(), ["Site", "Logo", "Affiche"]);
+  await menu("Données", "Filtrer…");
+  await page.locator(".tv-condition select").first().selectOption({ label: "Montant" });
+  await page.locator(".tv-condition .op").selectOption("sup");
+  await page.fill(".tv-condition .value", "200");
+  await page.click("#message button.primary");
+  await page.waitForTimeout(60);
+  assert.deepEqual(await names(), ["Site", "Logo"]);
+  assert.match(await page.textContent(".tv-foot"), /2 lignes sur 3/);
+  await page.fill(".tv-search", "log");
+  assert.deepEqual(await names(), ["Logo"]);
+  await page.fill(".tv-search", "");
+  await menu("Données", "Regrouper par", "Statut");
+  assert.equal(await page.locator(".tv-row.group").count(), 2);
+  await page.locator(".tv-row.group").first().click();
+  assert.equal((await names()).length, 1);
+  await page.click(".tv-tab.add");
+  await page.locator(".menu-item", { hasText: "Fiches" }).click();
+  await k.press("Enter");
+  await page.locator(".tv-tile", { hasText: "Logo" }).click();
+  await page.locator('.tv-card .tv-value').first().click();
+  await k.type(" neuf");
+  await k.press("Enter");
+  assert.equal(await page.textContent(".tv-card h2"), "Logo neuf");
+  await page.locator(".tv-tab").first().click();
+  assert.equal(await page.locator(".tv-row.group").count(), 2);
+});
+
+await test("table : choix, date et case", async (page, t) => {
+  await withTables(page, t);
+  const { k } = t;
+  await page.locator(".tv-title button", { hasText: "Statut" }).click();
+  await page.locator(".menu-item", { hasText: "Modifier la colonne" }).click();
+  await column(page, "Statut", "choix", ["column-options", "Envoyé\nPayé"]);
+  await cell(page, 1, 3).click();
+  await k.type("Annulé");
+  await k.press("Enter");
+  assert.equal(await page.locator(".tv-chip").first().textContent(), "Annulé");
+  await page.click(".tv-add");
+  await column(page, "Fait", "case");
+  await page.locator(".tv-row.row .tv-check").nth(1).click();
+  assert.equal(await page.locator('.tv-check[aria-checked="true"]').count(), 1);
+  await page.click(".tv-add");
+  await column(page, "Échéance", "date");
+  await cell(page, 1, 5).click();
+  await k.type("3/2/2027");
+  await k.press("Enter");
+  assert.equal(await cell(page, 1, 5).textContent(), "03/02/2027");
+  await cell(page, 1, 5).dblclick();
+  await page.locator(".tv-days button", { hasText: "15" }).click();
+  assert.equal(await cell(page, 1, 5).textContent(), "15/02/2027");
+  await cell(page, 2, 5).click();
+  await k.type("demain");
+  await k.press("Enter");
+  assert.equal(await page.locator(".tv-cell.invalid").count(), 1);
+  if (process.env.IMAGES) {
+    const shot = (n) => page.screenshot({ path: `${process.env.IMAGES}/${n}.png` });
+    await cell(page, 1, 5).dblclick();
+    await shot("date");
+    await k.press("Escape");
+    await page.click(".tv-add");
+    await column(page, "Client", "reference", ["column-target", { label: "Clients" }]);
+    await cell(page, 1, 6).click();
+    await k.press("Enter");
+    await shot("lien");
+    await k.press("ArrowDown");
+    await k.press("Enter");
+    await cell(page, 1, 1).click();
+    await k.press("Shift+Enter");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await shot("fiche");
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.locator(".tv-title button", { hasText: "Montant" }).click();
+    await shot("menu");
+    await page.locator(".menu-item", { hasText: "Modifier la colonne" }).click();
+    await page.check("#column-calculated");
+    await page.fill("#column-formula", "[Montan]*2");
+    await shot("colonne");
+    await page.locator("#message-buttons button").first().click();
+    await t.menu("Données", "Regrouper par", "Statut");
+    await t.menu("Données", "Filtrer…");
+    await shot("filtre");
+    await page.locator("#message-buttons button").first().click();
+    await page.click(".tv-tab.add");
+    await page.locator(".menu-item", { hasText: "Fiches" }).click();
+    await k.press("Enter");
+    await page.waitForTimeout(80);
+    await shot("fiches");
+  }
 });
 
 await browser.close();

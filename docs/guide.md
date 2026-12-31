@@ -9,6 +9,7 @@ Le guide a son propre onglet en haut de la fenêtre. Pour revenir à votre class
 - Des **formules en français**, avec les noms de fonctions d'Excel : `=SOMME(A1:A9)`, `=SI(B2>10;"oui";"non")`.
 - Plusieurs **feuilles** par classeur, et plusieurs classeurs ouverts à la fois.
 - La **recherche**, le **tri** et les **filtres**.
+- Des **tables** aux colonnes typées, reliées entre elles, avec fiches et vues.
 - Des **listes déroulantes**, des bordures, des couleurs, des formats de nombre et de date.
 - L'ouverture des fichiers **Excel (.xlsx)**, sans jamais modifier l'original, et l'export vers Excel.
 - L'ouverture et l'export des fichiers **CSV**, l'export en **PDF**.
@@ -110,6 +111,43 @@ Le graphique se redessine quand les données changent, et leur plage s'agrandit 
 - **Supprimer** : un clic pour le choisir, puis Suppr.
 
 Un graphique montre 8 séries au plus. Dans un secteur ou un anneau, les plus petites parts au-delà de 8 sont réunies dans « Autres ».
+
+## Tables
+
+Une table est une liste dont chaque colonne a un type : clients, factures, livres, tâches. Une feuille est libre, une table est tenue : elle vérifie ce que vous écrivez, relie les listes entre elles et les montre sous plusieurs angles.
+
+Pour en créer une : **+** à côté de « Feuilles du classeur », puis **Table**. Si vos données sont déjà dans une feuille, placez-vous dedans et choisissez **Données > Créer une table avec ce tableau…** : les types sont devinés et la feuille ne change pas.
+
+### Lignes et colonnes d'une table
+
+- La dernière ligne, marquée **+**, en ajoute une nouvelle dès que vous y écrivez.
+- Le **+** à droite des titres ajoute une colonne. Un clic sur un titre ouvre son menu : modifier, trier, filtrer, regrouper, déplacer, masquer, supprimer.
+- Les types : texte, nombre, date, case à cocher, choix, choix multiples et lien vers une autre table. Une valeur qui ne correspond pas au type reste, en rouge.
+- Espace coche une case. Copier et coller marchent avec les feuilles et les autres logiciels.
+
+### Liens entre tables
+
+Dans une table « Factures », une colonne de type **Lien vers une table** réglée sur « Clients » propose la liste des clients. La fiche d'un client montre alors toutes ses factures, et un nom corrigé dans « Clients » l'est partout.
+
+### Formules de colonne
+
+Cochez **Calculer cette colonne avec une formule** : elle vaut pour toutes les lignes. Les colonnes s'écrivent entre crochets.
+
+| Formule | Résultat |
+| --- | --- |
+| `[Prix]*[Quantité]` | Un calcul sur la ligne |
+| `[Client].[Ville]` | Une valeur de la ligne liée |
+| `SOMME.SI(Factures.Client;[Nom];Factures.Montant)` | Le total des factures de chaque client |
+
+Dans une feuille, une colonne s'écrit avec le nom de sa table : `=SOMME(Factures.Montant)`. Les espaces deviennent des tirets bas.
+
+### Fiches et vues
+
+- **⇧ Entrée**, ou la flèche au début d'une ligne, ouvre sa **fiche** à droite.
+- Une **vue** garde ses filtres, ses tris, son regroupement et ses colonnes masquées, sans toucher aux données. Le **+** à côté de son nom en crée une autre, en tableau ou en fiches.
+- **⌘F** cherche dans la table affichée.
+
+À l'export Excel, une table devient une feuille ordinaire, avec ses valeurs et ses formules.
 
 ## Mise en forme
 

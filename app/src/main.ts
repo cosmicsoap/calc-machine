@@ -38,6 +38,10 @@ import {
   toArea,
   type Range,
 } from "./moteur";
+import { change as groupChange, tableFromRange } from "./tables";
+import { parseShown } from "./graphiques";
+import { askName } from "./tables/fenetres";
+import { TableView } from "./tables/vue";
 import { columnTitle, grownRange, guessHeader, readFilter, regionAround, sortRange, tableRange, writeFilter, type SortKey } from "./tri";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -102,9 +106,27 @@ const finder: FindBar = new FindBar(grid, book, {
   toGrid: () => editor.focus(),
 });
 
+/** Affichée à la place de la grille quand la feuille est une table. */
+const tableView: TableView = new TableView($("table-view"), {
+  book,
+  change: (action) => grid.change(action),
+  show: (sheet) => {
+    book().setSelectedSheet(sheet);
+    refresh();
+  },
+  ask: (...args) => ask(...args),
+});
+editor.elsewhere = tableView;
+
 /** Affiche le classeur et la feuille ouverts. */
 function refresh() {
   grid.show(book(), docs.activeDoc().zoom);
+  const wasTable = tableView.shown;
+  tableView.show();
+  // Le clavier suit ce qui est affiché.
+  const active = document.activeElement;
+  if (tableView.shown !== wasTable && (!active || active === document.body || active === editor.cell || active.closest("#table-view"))) editor.focus();
+  if (tableView.shown && finder.shown) finder.close();
   panel.render();
   editor.update();
   updateToolbar();
@@ -116,6 +138,9 @@ $("grid").addEventListener("mouseup", () => editor.focus());
 // --- Fenêtres --------------------------------------------------------------------------
 
 type Body = string | HTMLElement[];
+
+/** Répond à la fenêtre en cours. */
+let settle: (() => void) | null = null;
 
 /** Boîte de dialogue. Renvoie la valeur du bouton, vide si on ferme. */
 function ask(title: string, body: Body, buttons: [string, string][]): Promise<string> {
@@ -132,23 +157,33 @@ function ask(title: string, body: Body, buttons: [string, string][]): Promise<st
       return button;
     }),
   );
+  // « close » arrive un peu après la fermeture : la fenêtre précédente peut
+  // encore attendre sa réponse.
+  settle?.();
   dialog.returnValue = "";
   const before = document.activeElement;
   dialog.showModal();
   return new Promise((resolve) => {
-    dialog.addEventListener(
-      "close",
-      () => {
-        // « close » arrive un peu après la fermeture : ne pas reprendre le
-        // clavier à un champ choisi entre-temps.
-        const now = document.activeElement;
-        if (now === before || !now?.matches("input, textarea, select")) editor.focus();
-        resolve(dialog.returnValue);
-      },
-      { once: true },
-    );
+    settle = () => {
+      settle = null;
+      resolve(dialog.returnValue);
+    };
+    dialog.onclose = () => {
+      if (dialog.open) return;
+      // Ne pas reprendre le clavier à un champ choisi entre-temps.
+      const now = document.activeElement;
+      if (now === before || !now?.matches("input, textarea, select")) editor.focus();
+      settle?.();
+    };
   });
 }
+
+// Entrée dans un champ vaut le bouton principal, pas le premier.
+$("message-body").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.isComposing || !(e.target as HTMLElement).matches('input:not([type="checkbox"])')) return;
+  e.preventDefault();
+  $("message-buttons").querySelector<HTMLButtonElement>(".primary")?.click();
+});
 
 function showError(error: unknown) {
   void ask("Action impossible", String(error instanceof Error ? error.message : error), [["", "OK"]]);
@@ -849,6 +884,10 @@ function toggleFilter() {
   const { sheet } = grid;
   if (grid.filter) return grid.change(() => book().deleteAutoFilter(sheet));
   const range = tableRange(book(), sheet, grid.selection, grid.cursor);
+  const text = (row: number, column: number) => book().getFormattedCellValue(sheet, row, column).trim();
+  const columns = Array.from({ length: range.c2 - range.c1 + 1 }, (_, i) => range.c1 + i);
+  // La cellule active peut être juste sous le tableau.
+  while (range.r2 > range.r1 && columns.every((c) => !text(range.r2, c))) range.r2--;
   if (range.r2 <= range.r1) return showError("Placez-vous dans un tableau : une ligne de titres, puis des données.");
   grid.change(() => writeFilter(book(), sheet, range));
 }
@@ -883,6 +922,35 @@ function openFilter(column: number) {
   document.body.append(anchor);
   popup(anchor, [{ content: () => panel }], { align: "right", className: "filter-popup" });
   anchor.remove();
+}
+
+function newTable() {
+  panel.addTable();
+  editor.focus();
+}
+
+/** Copie le tableau autour de la cellule active dans une nouvelle table. */
+async function toTable() {
+  if (!editor.commit()) return;
+  const { sheet } = grid;
+  const range = tableRange(book(), sheet, grid.selection, grid.cursor);
+  const text = (row: number, column: number) => book().getFormattedCellValue(sheet, row, column).trim();
+  const columns = Array.from({ length: range.c2 - range.c1 + 1 }, (_, i) => range.c1 + i);
+  // La cellule active peut être juste sous le tableau.
+  while (range.r2 > range.r1 && columns.every((c) => !text(range.r2, c))) range.r2--;
+  if (range.r2 <= range.r1) return showError("Placez-vous dans un tableau d'au moins deux lignes.");
+  // Des mots tous différents en première ligne sont presque toujours des titres.
+  const titles = columns.map((c) => text(range.r1, c).toLowerCase());
+  const words = titles.every((t, i) => t && parseShown(t) === null && titles.indexOf(t) === i);
+  const header = document.createElement("label");
+  header.className = "inline";
+  const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: words || guessHeader(book(), sheet, range) });
+  header.append(box, " La première ligne contient les titres");
+  const name = await askName(ask, `Créer une table avec ${rangeName(range)}`, book().getWorksheetsProperties()[sheet].name, "Créer", [header]);
+  if (!name) return;
+  grid.change(() => groupChange(book(), () => tableFromRange(book(), sheet, range, box.checked, name)));
+  refresh();
+  editor.focus();
 }
 
 const freeze = (rows: number, columns: number) =>
@@ -1114,6 +1182,7 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       ...columnItems().slice(0, 2),
       SEP,
       { label: "Feuille", action: () => panel.add() },
+      { label: "Table", action: () => newTable() },
       { label: "Graphique…", action: () => void newChart() },
       { label: "Somme", action: sum },
       { label: "Liste déroulante…", action: () => void editList() },
@@ -1165,6 +1234,7 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       { label: "Appliquer de nouveau le filtre", disabled: !grid.filter?.columns.size, action: () => refilter() },
       SEP,
       { label: "Liste déroulante…", action: () => void editList() },
+      { label: "Créer une table avec ce tableau…", action: () => void toTable() },
     ],
   },
   {
@@ -1188,6 +1258,15 @@ const WITH_GUIDE = ["Nouveau classeur", "Ouvrir…", "Fermer le classeur", "Feui
 const withGuide = (items: MenuItem[]) =>
   items.map((item) => (item.separator || WITH_GUIDE.includes(item.label ?? "") ? item : { ...item, submenu: undefined, disabled: true }));
 
+/** Menus d'une table : les siens, et ce qui vaut pour tout le classeur. */
+const WITH_TABLE = ["Feuilles du classeur", "Thème", "Annuler", "Rétablir", "Feuille", "Table"];
+function tableMenu(label: string, items: MenuItem[]): MenuItem[] {
+  const own = tableView.menus(label);
+  if (!own && label !== "Affichage") return items;
+  const shared = items.filter((item) => WITH_TABLE.includes(item.label ?? ""));
+  return own && shared.length ? (label === "Insertion" ? [...own, SEP, ...shared] : [...shared, SEP, ...own]) : (own ?? shared);
+}
+
 function showShortcuts() {
   openShortcuts(MENUS);
 }
@@ -1198,6 +1277,7 @@ setupMenubar(
     ...menu,
     items: () => {
       if (!editor.commit()) return [];
+      if (tableView.shown && !guide.shown) return tableMenu(menu.label, menu.items());
       return guide.shown && menu.label !== "Aide" ? withGuide(menu.items()) : menu.items();
     },
   })),
@@ -1265,7 +1345,12 @@ for (const [id, path] of [["text-color", "font.color"], ["fill-color", "fill.col
   });
 }
 $("doc-new").addEventListener("click", newDoc);
-$("sheet-add").addEventListener("click", () => panel.add());
+$("sheet-add").addEventListener("click", () =>
+  popup($("sheet-add"), [
+    { label: "Feuille", detail: "Cellules libres, une formule par cellule", action: () => panel.add() },
+    { label: "Table", detail: "Colonnes typées, liens, fiches et vues", action: () => newTable() },
+  ]),
+);
 $("panel-hide").addEventListener("click", () => showPanel(false));
 $("panel-show").addEventListener("click", () => showPanel(true));
 
@@ -1288,7 +1373,7 @@ document.addEventListener("keydown", (e) => {
   if (guide.shown) delete everywhere.s;
   // Sans quoi le navigateur imprimerait la fenêtre.
   everywhere.p = () => (guide.shown ? undefined : void exportPdf());
-  if (!guide.shown) everywhere.f = () => void (editor.commit() && finder.open());
+  if (!guide.shown) everywhere.f = () => (tableView.shown ? tableView.focusSearch() : void (editor.commit() && finder.open()));
   const inGrid: Record<string, () => void> = {
     z: () => undo(e.shiftKey),
     y: () => undo(true),
@@ -1299,8 +1384,9 @@ document.addEventListener("keydown", (e) => {
     "\\": clearFormat,
   };
   if (e.shiftKey) inGrid.l = toggleFilter;
+  if (tableView.shown) for (const k of Object.keys(inGrid)) if (k !== "z" && k !== "y") delete inGrid[k];
   let action = everywhere[key];
-  if (!action && !editor.editing && !inOther && !guide.shown) action = key === "x" && e.shiftKey ? () => toggle("font.strike") : inGrid[key];
+  if (!action && !editor.editing && !inOther && !guide.shown) action = key === "x" && e.shiftKey && !tableView.shown ? () => toggle("font.strike") : inGrid[key];
   if (!action) return;
   e.preventDefault();
   closeMenus();

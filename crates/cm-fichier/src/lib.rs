@@ -69,7 +69,7 @@ fn voisin(chemin: &Path) -> PathBuf {
 }
 
 fn ecrire(chemin: &Path, octets: &[u8]) -> Result<(), Erreur> {
-    let excel = cm_io_xlsx::exporter(octets)?;
+    let excel = cm_io_xlsx::exporter_copie(octets)?;
     let mut base = Connection::open(chemin)?;
     base.pragma_update(None, "application_id", APPLICATION)?;
     base.pragma_update(None, "user_version", FORMAT)?;

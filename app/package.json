@@ -8,7 +8,7 @@
     "build": "tsc && vite build",
     "licences": "node scripts/licences.mjs",
     "tauri": "tauri",
-    "test": "node tests/interface.mjs"
+    "test": "node tests/tables.mjs && node tests/interface.mjs"
   },
   "dependencies": {
     "@ironcalc/wasm": "0.10.0",

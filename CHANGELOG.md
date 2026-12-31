@@ -1,5 +1,6 @@
 ## 31 décembre 2026
 
+- **Tables** : à côté des feuilles, **Insertion > Table** crée une liste aux colonnes typées (texte, nombre, date, case, choix, lien vers une autre table), avec des formules de colonne, des fiches et des vues triées, filtrées ou regroupées. **Données > Créer une table avec ce tableau…** part d'un tableau existant.
 - **Graphiques** : **Insertion > Graphique…** en dessine un à partir d'un tableau, en colonnes, barres, courbes, aires, secteurs, anneau ou nuage de points. Il suit les données, se déplace à la souris, et les graphiques simples des fichiers Excel sont repris et gardés à l'export.
 - **Export PDF** : **Fichier > Exporter en PDF…** (⌘P) met la feuille, la sélection ou tout le classeur en pages, avec les lignes figées répétées en haut.
 - Correction : **coller un tableau** venu d'un autre logiciel perdait la suite après une ligne vide ou plus courte. Les colonnes s'élargissent aussi quand un nombre collé ne tient pas.

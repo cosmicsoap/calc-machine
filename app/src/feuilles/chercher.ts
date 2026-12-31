@@ -1,5 +1,6 @@
 // Barre « Rechercher et remplacer », au-dessus de la grille.
 
+import { isTable } from "../tables";
 import { group } from "../groupe";
 import type { Workbook } from "../moteur";
 import { replaceIn, search, type Match, type Options } from "../recherche";
@@ -97,7 +98,7 @@ export class FindBar {
   private refresh() {
     const book = this.book();
     const all = $<HTMLInputElement>("find-all").checked;
-    const sheets = book.getWorksheetsProperties().flatMap((s, i) => (all ? (s.state === "visible" ? [i] : []) : i === this.grid.sheet ? [i] : []));
+    const sheets = book.getWorksheetsProperties().flatMap((s, i) => (all ? (s.state === "visible" && !isTable(book, i) ? [i] : []) : i === this.grid.sheet ? [i] : []));
     const result = search(book, sheets, this.input.value, this.options);
     this.matches = result.found;
     this.hidden = result.hidden;

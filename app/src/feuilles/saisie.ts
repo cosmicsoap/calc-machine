@@ -42,10 +42,11 @@ export class Editor {
   }
 
   get editing() {
-    return this.mode !== "ready";
+    return this.elsewhere?.shown ? this.elsewhere.editing : this.mode !== "ready";
   }
 
   focus() {
+    if (this.elsewhere?.shown) return this.elsewhere.focus();
     if (this.editing && document.activeElement === this.bar) return;
     this.cell.focus({ preventScroll: true });
     if (!this.editing) this.arm();
@@ -57,6 +58,9 @@ export class Editor {
     this.cell.value = " ";
     this.cell.select();
   }
+
+  /** Vue affichée à la place de la grille : le clavier va chez elle. */
+  elsewhere: { shown: boolean; editing: boolean; focus: () => void; commit: () => boolean } | null = null;
 
   /** Suit la cellule active : position, nom, barre de formule. */
   update() {
@@ -166,6 +170,7 @@ export class Editor {
 
   /** Valide la saisie. Renvoie faux si le moteur la refuse. */
   commit(): boolean {
+    if (this.elsewhere?.shown) return this.elsewhere.commit();
     if (!this.editing) return true;
     let text = closeParentheses(this.cell.value);
     const { row, column, original } = this;

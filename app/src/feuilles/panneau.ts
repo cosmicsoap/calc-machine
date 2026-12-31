@@ -4,6 +4,7 @@
 import { ICONS } from "../commun/icons";
 import { SEP, popup, type MenuItem } from "../commun/menus";
 import type { Workbook } from "../moteur";
+import { change as group, deleteTable, duplicateTable, isTable, newTable, renameTable } from "../tables";
 
 interface PanelEvents {
   book: () => Workbook;
@@ -48,7 +49,7 @@ export class SheetPanel {
           row.dataset.sheet = String(index);
           const icon = document.createElement("span");
           icon.className = "tab-icon";
-          icon.innerHTML = ICONS.table;
+          icon.innerHTML = isTable(book, index) ? ICONS.records : ICONS.table;
           const title = document.createElement("span");
           title.className = "tab-title";
           title.textContent = name;
@@ -121,6 +122,10 @@ export class SheetPanel {
     });
   }
 
+  addTable() {
+    this.change((book) => group(book, () => newTable(book)));
+  }
+
   rename(index: number) {
     const title = this.list.querySelector<HTMLElement>(`[data-sheet="${index}"] .tab-title`);
     if (!title) return;
@@ -133,7 +138,7 @@ export class SheetPanel {
       if (done) return;
       done = true;
       const name = (title.textContent ?? "").trim();
-      if (keep && name && name !== before) this.change((book) => book.renameSheet(index, name));
+      if (keep && name && name !== before) this.change((book) => (isTable(book, index) ? group(book, () => renameTable(book, index, name)) : book.renameSheet(index, name)));
       else this.render();
     };
     title.addEventListener("blur", () => finish(true));
@@ -165,7 +170,7 @@ export class SheetPanel {
       });
     return [
       { label: "Renommer", action: () => this.rename(index) },
-      { label: "Dupliquer", action: () => this.change((book) => book.duplicateSheet(index)) },
+      { label: "Dupliquer", action: () => this.change((book) => (isTable(book, index) ? group(book, () => duplicateTable(book, index)) : book.duplicateSheet(index))) },
       {
         label: "Couleur",
         submenu: [
@@ -200,7 +205,7 @@ export class SheetPanel {
         label: "Supprimer",
         disabled: visible.length < 2,
         action: async () => {
-          if (await this.events.confirmDelete(visible[at].name)) this.change((book) => book.deleteSheet(index));
+          if (await this.events.confirmDelete(visible[at].name)) this.change((book) => (isTable(book, index) ? group(book, () => deleteTable(book, index)) : book.deleteSheet(index)));
         },
       },
     ];

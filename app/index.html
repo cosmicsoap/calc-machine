@@ -11,6 +11,7 @@
     <title>Calc machine</title>
     <link rel="stylesheet" href="/src/commun/styles.css" />
     <link rel="stylesheet" href="/src/feuilles/feuilles.css" />
+    <link rel="stylesheet" href="/src/tables/tables.css" />
   </head>
   <body>
     <header class="app-header">
@@ -94,7 +95,7 @@
         </div>
         <div class="panel-title">
           <h2>Feuilles du classeur</h2>
-          <button class="round" id="sheet-add" data-icon="plus" title="Ajouter une feuille"></button>
+          <button class="round" id="sheet-add" data-icon="plus" title="Ajouter une feuille ou une table"></button>
         </div>
         <ul class="tab-tree" id="sheet-list" role="tablist" aria-label="Feuilles" aria-orientation="vertical"></ul>
         <div id="guide-panel" class="guide-panel" hidden>
@@ -122,6 +123,7 @@
           </div>
         </div>
         <div class="chart-tip" id="chart-tip" hidden></div>
+        <div class="table-view" id="table-view" hidden></div>
         <div class="guide-page" id="guide-page" tabindex="-1" hidden></div>
       </main>
     </div>

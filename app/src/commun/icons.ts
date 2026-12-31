@@ -20,6 +20,7 @@ export const ICONS: Record<string, string> = {
   highlight: svg('<path d="m14 4.5 5.5 5.5-7.5 7.5H6.5V12z"/><path d="m9.5 9 5.5 5.5"/>'),
   link: svg('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'),
   image: svg('<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 3.5 3.5L15 14l5 5"/>'),
+  records: svg('<rect x="3.5" y="4.5" width="17" height="4" rx="1.2"/><path d="M3.5 12.5h3M9.5 12.5h11M3.5 18.5h3M9.5 18.5h11"/>'),
   table: svg('<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 4.5v15M15 4.5v15"/>'),
   columns: svg('<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M12 4.5v15"/>'),
   alignLeft: svg(lines([[4, 20], [4, 14], [4, 20], [4, 14]])),

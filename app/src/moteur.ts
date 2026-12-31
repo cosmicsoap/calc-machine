@@ -86,9 +86,9 @@ export function formulaRanges(formula: string): Range[] {
   return found;
 }
 
-/** Prépare un tableau copié ailleurs pour le moteur, qui s'arrête à la première
-    ligne d'une autre longueur et saute les lignes vides. */
-export function evenRows(text: string): string {
+/** Lit un tableau copié ailleurs : une ligne par ligne, tabulations entre les
+    cellules, guillemets autour de celles de plusieurs lignes. */
+export function parseRows(text: string): string[][] {
   const rows: string[][] = [[]];
   // Un champ, entre guillemets ou non, puis une tabulation, une fin de ligne ou
   // la fin du texte.
@@ -98,6 +98,13 @@ export function evenRows(text: string): string {
     if (m[3] === "\n") rows.push([]);
     if (!m[3]) break;
   }
+  return rows;
+}
+
+/** Prépare un tableau copié ailleurs pour le moteur, qui s'arrête à la première
+    ligne d'une autre longueur et saute les lignes vides. */
+export function evenRows(text: string): string {
+  const rows = parseRows(text);
   const width = Math.max(...rows.map((r) => r.length));
   return rows.map((r) => Array.from({ length: width }, (_, i) => `"${(r[i] ?? "").replace(/"/g, '""')}"`).join("\t")).join("\n");
 }
