@@ -64,6 +64,9 @@ export class Editor {
   /** Vue affichée à la place de la grille : le clavier va chez elle. */
   elsewhere: { shown: boolean; editing: boolean; focus: () => void; commit: () => boolean } | null = null;
 
+  /** Noms donnés à des cellules. */
+  names: { of: (range: Range) => string | undefined; go: (text: string) => void } | null = null;
+
   /** Suit la cellule active : position, nom, barre de formule. */
   update() {
     if (this.editing) {
@@ -74,7 +77,8 @@ export class Editor {
     if (row !== this.row || column !== this.column) this.menu.close();
     this.row = row;
     this.column = column;
-    this.nameBox.value = rangeName(this.shownRange());
+    const shown = this.shownRange();
+    this.nameBox.value = this.names?.of(shown) ?? rangeName(shown);
     this.bar.value = this.book().getCellContent(this.grid.sheet, row, column);
     this.place();
     if (document.activeElement === this.cell) this.arm();
@@ -295,7 +299,11 @@ export class Editor {
       const range = parseRange(this.nameBox.value);
       this.focus();
       if (range) this.grid.select(range.r1, range.c1, range);
-      else this.update();
+      else {
+        const text = this.nameBox.value;
+        this.update();
+        if (text.trim()) this.names?.go(text);
+      }
     });
   }
 

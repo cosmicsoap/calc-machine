@@ -6,6 +6,7 @@
 - **Cases à cocher** : **Insertion > Cases à cocher** en met dans les cellules sélectionnées. Un clic ou la barre d'espace les coche.
 - **Règles de saisie** : **Données > Règle de saisie…** n'accepte dans une cellule qu'un nombre, une date ou un texte dans les limites choisies. Celles des fichiers Excel sont reprises.
 - **Notes** : **Insertion > Note…** (⇧F2) accroche une note à une cellule. Elle s'affiche au survol et suit sa ligne quand vous triez. Les notes et les commentaires des fichiers Excel sont repris.
+- **Noms** : donnez un nom à des cellules pour écrire `=B2*taux`, en le tapant à la place de leur adresse. **Données > Noms des cellules…** les liste. Les noms des fichiers Excel suivent maintenant les lignes insérées.
 - **VRAI** et **FAUX** écrits ou collés dans une cellule sont reconnus par les formules.
 - Sur **Mac**, les menus du système et ses fenêtres Ouvrir et Enregistrer sont en français. ⌘A y sélectionne toute la feuille, ⌘W ferme le classeur et ⌘Q enregistre avant de quitter.
 - **Annuler** montre la feuille où le changement est défait, au lieu de le défaire sans rien dire dans une autre.

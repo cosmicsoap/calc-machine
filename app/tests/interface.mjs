@@ -1245,6 +1245,45 @@ await test("cases à cocher : clic, espace, saisie, VRAI reconnu", async (page, 
   assert.equal(await content("B3"), "FAUX");
 });
 
+await test("noms : créer, citer, suivre les lignes, modifier, supprimer", async (page, t) => {
+  const { type, go, k, content, shown, menu } = t;
+  await type("B1", "10", "20", "30");
+  await go("B1:B3");
+  await go("mes prix");
+  assert.equal(await page.inputValue("#name-box"), "mes_prix");
+  await type("D1", "=SOMME(mes_prix)");
+  assert.equal(await shown("D1"), "60");
+  await go("MES_PRIX");
+  assert.equal(await page.inputValue("#name-box"), "mes_prix");
+  // Une ligne insérée au milieu, puis la première supprimée.
+  await go("B2");
+  await menu("Insertion", "Insérer une ligne au-dessus");
+  await type("B2", "5");
+  assert.equal(await shown("D1"), "65");
+  await go("mes_prix");
+  await k.press("ArrowDown");
+  await go("B3");
+  await menu("Données", "Noms des cellules…");
+  assert.match(await page.textContent(".color-rules"), /B1:B4/);
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/noms.png` });
+  await page.click(".color-rules button[value=edit]");
+  await page.fill("#cell-name", "B12");
+  await page.click("#message button.primary");
+  await page.waitForFunction(() => /ne peut pas/.test(document.querySelector(".form-error")?.textContent));
+  await page.fill("#cell-name", "tarifs");
+  await page.fill("#cell-name-range", "B1:B2");
+  await page.click("#message button.primary");
+  await page.waitForFunction(() => /tarifs/.test(document.querySelector(".color-rules")?.textContent));
+  await page.keyboard.press("Escape");
+  assert.equal(await content("D1"), "=SOMME(tarifs)");
+  assert.equal(await shown("D1"), "15");
+  await go("A1");
+  await k.press("Control+z");
+  assert.equal(await shown("D1"), "65");
+  await go("1 + 1");
+  await page.waitForFunction(() => document.querySelector("#message").open);
+});
+
 await test("notes : écrire, survoler, trier, retirer", async (page, t) => {
   const { type, go, k, shown, menu, at } = t;
   await type("A1", "c", "a", "b");

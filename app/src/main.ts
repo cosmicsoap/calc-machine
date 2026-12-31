@@ -24,6 +24,7 @@ import { layOut } from "./feuilles/impression";
 import { SheetPanel } from "./feuilles/panneau";
 import { askRule, askRules, type RuleAnswer } from "./feuilles/couleurs";
 import { askEntryRule } from "./feuilles/regle";
+import { askCellName, askNames } from "./feuilles/noms";
 import { askNote, NoteTip } from "./feuilles/note";
 import { askLink, LinkTip } from "./feuilles/lien";
 import { askPdfOptions } from "./feuilles/pdf";
@@ -34,6 +35,7 @@ import { addChart, deleteChart, type ChartSettings } from "./graphiques";
 import { buildRule, removeColor, saveColor } from "./couleurs";
 import { CHECKBOX, boxValue, writeCheck } from "./regles";
 import { setNote } from "./notes";
+import { findName, nameOf, nameProblem, readNames, removeName, saveName, shiftNames, tidyName } from "./noms";
 import { group } from "./groupe";
 import { canOpenUrl, locate, type CellLink } from "./liens";
 import { choices, copyLists, forgetDeleted, parseSource, pasteLists, removeLists, setList, sourceName, sourceOf, type Source } from "./listes";
@@ -110,6 +112,7 @@ const editor: Editor = new Editor(grid, $("formula"), $("name-box"), book, (text
   if (why) void ask(kept ? "Valeur à vérifier" : "Valeur refusée", `« ${text} » ne convient pas. ${why}`, [["", "OK"]]);
   else void ask("Valeur refusée", `« ${text} » n'est pas dans la liste déroulante de cette cellule.`, [["", "OK"]]);
 });
+editor.names = { of: (range) => nameOf(readNames(book()), grid.sheet, range), go: fromNameBox };
 const noteTip = new NoteTip(grid);
 const linkTip = new LinkTip(grid, { open: followLink, edit: (link) => void editLink(link), remove: removeLink });
 const panel = new SheetPanel($("sheet-list"), {
@@ -757,23 +760,21 @@ function rowsAction(kind: "insertBefore" | "insertAfter" | "delete" | "hide" | "
   const n = s.r2 - s.r1 + 1;
   // Lignes masquées par un filtre au milieu de la sélection : elles restent.
   const runs = kind === "delete" ? grid.visibleRows(s.r1, s.r2) : [];
-  if (runs.length > 1) {
-    grid.change(() =>
-      group(book(), () => {
-        for (const [r1, r2] of runs.reverse()) {
-          forgetDeleted(book(), grid.sheet, { r1, r2, c1: 1, c2: LAST_COLUMN });
-          book().deleteRows(grid.sheet, r1, r2 - r1 + 1);
-        }
-      }),
-    );
-    return;
-  }
+  if (runs.length < 2) runs.splice(0, 1, [s.r1, s.r2]);
   grid.change(() => {
-    if (kind === "delete") forgetDeleted(book(), grid.sheet, { r1: s.r1, r2: s.r2, c1: 1, c2: LAST_COLUMN });
-    if (kind === "insertBefore") book().insertRows(grid.sheet, s.r1, n);
-    else if (kind === "insertAfter") book().insertRows(grid.sheet, s.r2 + 1, n);
-    else if (kind === "delete") book().deleteRows(grid.sheet, s.r1, n);
-    else book().setRowsHidden(grid.sheet, s.r1, s.r2, kind === "hide");
+    if (kind === "hide" || kind === "show") return book().setRowsHidden(grid.sheet, s.r1, s.r2, kind === "hide");
+    group(book(), () => {
+      if (kind !== "delete") {
+        const at = kind === "insertBefore" ? s.r1 : s.r2 + 1;
+        book().insertRows(grid.sheet, at, n);
+        return shiftNames(book(), grid.sheet, "rows", at, n);
+      }
+      for (const [r1, r2] of runs.reverse()) {
+        forgetDeleted(book(), grid.sheet, { r1, r2, c1: 1, c2: LAST_COLUMN });
+        book().deleteRows(grid.sheet, r1, r2 - r1 + 1);
+        shiftNames(book(), grid.sheet, "rows", r1, r1 - r2 - 1);
+      }
+    });
   });
 }
 
@@ -781,11 +782,17 @@ function columnsAction(kind: "insertBefore" | "insertAfter" | "delete" | "hide" 
   const s = grid.selection;
   const n = s.c2 - s.c1 + 1;
   grid.change(() => {
-    if (kind === "delete") forgetDeleted(book(), grid.sheet, { r1: 1, r2: LAST_ROW, c1: s.c1, c2: s.c2 });
-    if (kind === "insertBefore") book().insertColumns(grid.sheet, s.c1, n);
-    else if (kind === "insertAfter") book().insertColumns(grid.sheet, s.c2 + 1, n);
-    else if (kind === "delete") book().deleteColumns(grid.sheet, s.c1, n);
-    else book().setColumnsHidden(grid.sheet, s.c1, s.c2, kind === "hide");
+    if (kind === "hide" || kind === "show") return book().setColumnsHidden(grid.sheet, s.c1, s.c2, kind === "hide");
+    group(book(), () => {
+      if (kind === "delete") {
+        forgetDeleted(book(), grid.sheet, { r1: 1, r2: LAST_ROW, c1: s.c1, c2: s.c2 });
+        book().deleteColumns(grid.sheet, s.c1, n);
+        return shiftNames(book(), grid.sheet, "columns", s.c1, -n);
+      }
+      const at = kind === "insertBefore" ? s.c1 : s.c2 + 1;
+      book().insertColumns(grid.sheet, at, n);
+      shiftNames(book(), grid.sheet, "columns", at, n);
+    });
   });
 }
 
@@ -836,6 +843,31 @@ async function editNote() {
   noteTip.hide();
   const next = await askNote(ask, rangeName({ r1: row, c1: column, r2: row, c2: column }), text);
   if (next !== null && next !== text) grid.change(() => setNote(book(), sheet, row, column, next));
+}
+
+/** Texte de la case des noms : des cellules, un nom, ou un nouveau nom pour la sélection. */
+function fromNameBox(text: string) {
+  const at = parseSource(book(), grid.sheet, text) ?? findName(book(), grid.sheet, text)?.target;
+  if (at) return goTo(at);
+  const name = tidyName(text);
+  const problem = nameProblem(book(), name);
+  if (problem) return showError(problem);
+  const target = { sheet: grid.sheet, range: grid.selection };
+  grid.change(() => saveName(book(), name, target));
+}
+
+async function editNames() {
+  if (!editor.commit()) return;
+  for (;;) {
+    const answer = await askNames(ask, book());
+    if (!answer) return;
+    if (answer.action === "delete") grid.change(() => removeName(book(), answer.name));
+    else {
+      const old = answer.action === "edit" ? answer.name : undefined;
+      const chosen = await askCellName(ask, book(), grid.sheet, old?.target ?? { sheet: grid.sheet, range: grid.selection }, old);
+      if (chosen) grid.change(() => saveName(book(), chosen.name, chosen.target, old));
+    }
+  }
 }
 
 /** Met des cases à cocher dans la sélection, ou les retire. */
@@ -923,8 +955,13 @@ function followLink(link: CellLink) {
   }
   const at = locate(book(), grid.sheet, link.location);
   if (!at) return showError(`« ${link.location} » n'existe plus dans ce classeur.`);
+  goTo(at);
+}
+
+/** Montre des cellules, dans leur feuille. */
+function goTo(at: { sheet: number; range: Range }) {
   if (at.sheet !== grid.sheet) {
-    if (book().getWorksheetsProperties()[at.sheet].state !== "visible") return showError("Ce lien mène à une feuille masquée.");
+    if (book().getWorksheetsProperties()[at.sheet].state !== "visible") return showError("Ces cellules sont dans une feuille masquée.");
     book().setSelectedSheet(at.sheet);
     refresh();
   }
@@ -1530,6 +1567,7 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       { label: "Appliquer de nouveau le filtre", disabled: !grid.filter?.columns.size, action: () => refilter() },
       SEP,
       { label: "Liste déroulante…", action: () => void editList() },
+      { label: "Noms des cellules…", action: () => void editNames() },
       { label: "Règle de saisie…", action: () => void editEntryRule() },
       { label: "Tableau croisé…", action: () => void newPivot() },
       { label: "Créer une table avec ce tableau…", action: () => void toTable() },

@@ -23,7 +23,7 @@ Les raccourcis sont écrits pour Mac (⌘). Sur Windows et Linux, utilisez **Ctr
 - Pour modifier sans tout retaper, faites un **double-clic** sur la cellule, appuyez sur **F2**, ou utilisez la barre de formule, sous la barre d'outils.
 - Après une série de **Tab**, **Entrée** revient sous la première cellule de la ligne : pratique pour remplir un tableau ligne par ligne.
 - **⌥ + Entrée** (Alt + Entrée) va à la ligne dans la cellule.
-- La case à gauche de la barre de formule montre la cellule active. Tapez-y `D12` ou `A1:C5` pour y aller.
+- La case à gauche de la barre de formule montre la cellule active. Tapez-y `D12`, `A1:C5` ou `Feuille2!B3` pour y aller.
 
 ### Recopier
 
@@ -57,6 +57,10 @@ Une formule commence par `=`. Les fonctions portent leur nom français et les ar
 - Le bouton **Σ** écrit la somme des nombres au-dessus de la cellule.
 
 Une cellule qui affiche `#####` contient un nombre trop large : élargissez la colonne.
+
+### Donner un nom à des cellules
+
+Sélectionnez des cellules, puis écrivez un nom à la place de leur adresse, dans la case à gauche de la barre de formule : par exemple `taux`. Une formule peut alors dire `=B2*taux`, et écrire `taux` dans cette même case y retourne. **Données > Noms des cellules…** les liste, les modifie ou les supprime. Un nom suit ses cellules quand vous insérez ou supprimez des lignes.
 
 ## Liens
 
