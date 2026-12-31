@@ -5,6 +5,7 @@
 // fonctionnent dès la première touche. Elle devient visible quand on écrit.
 
 import { closeParentheses, formulaRanges, parseRange, rangeName, type Range, type Workbook } from "../moteur";
+import { group } from "../groupe";
 import { choices } from "../listes";
 import { ChoiceMenu } from "./choix";
 import { fontOf, type Grid } from "./grille";
@@ -366,6 +367,15 @@ export class Editor {
 
   clear() {
     const s = this.grid.selection;
-    this.grid.change(() => this.book().rangeClearContents(this.grid.sheet, s.r1, s.c1, s.r2, s.c2));
+    const clear = () => this.book().rangeClearContents(this.grid.sheet, s.r1, s.c1, s.r2, s.c2);
+    // Le lien part avec son texte, et son style avec lui.
+    const links = this.grid.linksIn(s);
+    this.grid.change(() => {
+      if (!links.length) return clear();
+      group(this.book(), () => {
+        for (const { row, column } of links) this.book().deleteCellLink(this.grid.sheet, row, column);
+        clear();
+      });
+    });
   }
 }

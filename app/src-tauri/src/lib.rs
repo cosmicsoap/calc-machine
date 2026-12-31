@@ -146,6 +146,25 @@ fn ouvrir_lien(app: tauri::AppHandle, adresse: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Ouvre l'adresse d'un lien écrit dans un classeur. Un classeur reçu de
+/// quelqu'un ne doit pas pouvoir lancer un programme ou ouvrir un fichier.
+#[tauri::command]
+fn ouvrir_adresse(app: tauri::AppHandle, adresse: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    if !adresse_sure(&adresse) {
+        return Err("Seuls les sites, les adresses de courriel et les numéros de téléphone s'ouvrent depuis une cellule.".into());
+    }
+    app.opener()
+        .open_url(adresse, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+fn adresse_sure(adresse: &str) -> bool {
+    adresse
+        .parse::<tauri::Url>()
+        .is_ok_and(|a| matches!(a.scheme(), "http" | "https" | "mailto" | "tel"))
+}
+
 /// Système et processeur, pour signaler un problème.
 #[tauri::command]
 fn systeme() -> String {
@@ -271,6 +290,7 @@ pub fn run() {
             ouvrir,
             enregistrer,
             ouvrir_lien,
+            ouvrir_adresse,
             systeme,
             brouillons::nouveau_brouillon,
             brouillons::retirer_brouillon,
@@ -294,7 +314,16 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{decoder, est_l_application};
+    use super::{adresse_sure, decoder, est_l_application};
+
+    #[test]
+    fn seules_les_adresses_sures_s_ouvrent() {
+        assert!(adresse_sure("https://exemple.fr/offre?id=1"));
+        assert!(adresse_sure("mailto:moi@exemple.fr"));
+        assert!(!adresse_sure("file:///Applications/Calculette.app"));
+        assert!(!adresse_sure("smb://serveur/partage"));
+        assert!(!adresse_sure("/etc/passwd"));
+    }
 
     #[test]
     fn la_fenetre_garde_l_application() {

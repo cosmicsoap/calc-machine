@@ -79,6 +79,9 @@ export const askOpen = () =>
 const withExtension = (path: string | null, extension: string) =>
   path && !path.toLowerCase().endsWith(`.${extension}`) ? `${path}.${extension}` : path;
 
+/** Adresse d'un lien, ouverte par le navigateur ou le logiciel de courriel. */
+export const openUrl = (url: string) => invoke<void>("ouvrir_adresse", { adresse: url });
+
 export interface Attachment {
   id: string;
   nom: string;

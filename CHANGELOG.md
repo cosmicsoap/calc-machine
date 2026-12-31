@@ -1,5 +1,6 @@
 ## 31 décembre 2026
 
+- **Liens** : survolez une cellule qui a un lien pour l'ouvrir, le modifier ou le retirer. **Insertion > Lien…** (⌘K) en ajoute un, vers un site, une adresse de courriel ou une autre feuille. Dans une table, une adresse s'ouvre avec la flèche ↗.
 - Sur **Mac**, les menus du système et ses fenêtres Ouvrir et Enregistrer sont en français. ⌘A y sélectionne toute la feuille, ⌘W ferme le classeur et ⌘Q enregistre avant de quitter.
 - **Annuler** montre la feuille où le changement est défait, au lieu de le défaire sans rien dire dans une autre.
 - Corrections : une **colonne calculée** pouvait être refusée quand elle citait une colonne du même nom dans une autre table. Dans un **PDF**, un trait ne barre plus les graphiques. À l'export **Excel**, les graphiques gardent leur place et ne se recouvrent plus.

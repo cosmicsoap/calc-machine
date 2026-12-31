@@ -1091,6 +1091,71 @@ await test("table : importer un fichier met à jour les lignes", async (page, t)
   assert.equal(await cell(page, 2, 2).textContent(), "999");
 });
 
+await test("liens : survol, ouverture, ajout, effacement", async (page, t) => {
+  const { type, go, k, content, shown, menu } = t;
+  const opened = () => page.evaluate(() => window.__url ?? null);
+  const box = await page.locator("#grid").boundingBox();
+  const over = (column, row) => page.mouse.move(box.x + 46 + column * 90 - 50, box.y + 24 + row * 25 - 12, { steps: 3 });
+  await type("A1", "https://exemple.fr/offre", "texte", "12");
+  await over(1, 1);
+  await page.click(".link-open");
+  assert.equal(await opened(), "https://exemple.fr/offre");
+  // Un lien vers une autre feuille, avec son propre texte.
+  await menu("Insertion", "Feuille");
+  await page.locator(".tab-row", { hasText: "Feuil1" }).click();
+  await go("A2");
+  await k.press("Control+k");
+  await page.fill("#link-target", "pas une adresse");
+  await page.click("#message button.primary");
+  await page.waitForFunction(() => /ni une adresse/.test(document.querySelector(".form-error").textContent));
+  await page.fill("#link-target", "Feuil2!B3");
+  await page.click("#message button.primary");
+  await page.waitForTimeout(80);
+  assert.equal(await shown("A2"), "texte");
+  await over(1, 2);
+  await page.waitForFunction(() => document.querySelector(".link-open")?.textContent === "Feuil2!B3");
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/lien.png` });
+  await page.click(".link-open");
+  assert.equal(await page.locator(".tab-row.active .tab-title").textContent(), "Feuil2");
+  assert.equal(await page.inputValue("#name-box"), "B3");
+  await page.locator(".tab-row", { hasText: "Feuil1" }).click();
+  // Un nombre reste un nombre, et ⌘ clic ouvre.
+  await go("A3");
+  await k.press("Control+k");
+  await page.fill("#link-target", "exemple.org");
+  await page.click("#message button.primary");
+  await page.waitForTimeout(80);
+  assert.equal(await content("A3"), "12");
+  await k.down("Control");
+  await page.mouse.click(box.x + 60, box.y + 24 + 62);
+  await k.up("Control");
+  assert.equal(await opened(), "https://exemple.org");
+  // Effacer retire le lien et son style ; annuler les rend.
+  await go("A1");
+  await k.press("Delete");
+  await type("A1", "simple");
+  await over(1, 1);
+  await page.waitForTimeout(400);
+  assert.ok(await page.locator(".link-tip").isHidden());
+  await go("A1");
+  assert.equal(await page.getAttribute('#toolbar [data-action="underline"]', "aria-pressed"), "false");
+  // Une formule.
+  await type("B1", '=LIEN_HYPERTEXTE("https://formule.fr";"voir")');
+  await over(2, 1);
+  await page.waitForFunction(() => document.querySelector(".link-open")?.textContent === "https://formule.fr");
+  assert.equal(await page.locator(".link-tip .round").count(), 0);
+});
+
+await test("table : adresse ouverte d'un clic", async (page, t) => {
+  await withTables(page, t);
+  await cell(page, 1, 1).click();
+  await t.k.type("www.exemple.fr");
+  await t.k.press("Enter");
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/adresse.png` });
+  await page.locator(".tv-url").click();
+  assert.equal(await page.evaluate(() => window.__url), "https://www.exemple.fr");
+});
+
 await test("table : fichiers joints", async (page, t) => {
   await withTables(page, t);
   const { k, menu } = t;

@@ -22,12 +22,14 @@ import { filterPanel } from "./feuilles/filtre";
 import { Grid, type Hit } from "./feuilles/grille";
 import { layOut } from "./feuilles/impression";
 import { SheetPanel } from "./feuilles/panneau";
+import { askLink, LinkTip } from "./feuilles/lien";
 import { askPdfOptions } from "./feuilles/pdf";
 import type { ChartZone } from "./feuilles/trace-graphique";
 import { Editor } from "./feuilles/saisie";
 import * as files from "./fichiers";
 import { addChart, deleteChart, type ChartSettings } from "./graphiques";
 import { group } from "./groupe";
+import { canOpenUrl, locate, type CellLink } from "./liens";
 import { choices, copyLists, forgetDeleted, parseSource, pasteLists, removeLists, setList, sourceName, sourceOf, type Source } from "./listes";
 import {
   LAST_COLUMN,
@@ -85,13 +87,21 @@ const grid: Grid = new Grid($("grid"), {
   onMenu: (event, hit) => gridMenu(event, hit),
   onChart: () => void editChart(),
   onHover: showChartTip,
+  onLink: (link, open) => {
+    if (link && open) followLink(link);
+    else linkTip.hover(editor.editing ? null : link);
+  },
   onPoint: (range, done) => editor.point(range, done),
-  onScroll: () => editor.place(),
+  onScroll: () => {
+    linkTip.hide();
+    editor.place();
+  },
   onError: showError,
 });
 const editor: Editor = new Editor(grid, $("formula"), $("name-box"), book, (text) => {
   void ask("Valeur refusée", `« ${text} » n'est pas dans la liste déroulante de cette cellule.`, [["", "OK"]]);
 });
+const linkTip = new LinkTip(grid, { open: followLink, edit: (link) => void editLink(link), remove: removeLink });
 const panel = new SheetPanel($("sheet-list"), {
   book,
   leave: () => editor.commit(),
@@ -807,6 +817,71 @@ async function editList() {
   grid.change(() => setList(book(), sheet, selection, source, strict.checked));
 }
 
+// --- Liens ----------------------------------------------------------------------------------------
+
+function followLink(link: CellLink) {
+  if (!editor.commit()) return;
+  if (link.type === "External") {
+    // La fenêtre du système serait incompréhensible.
+    if (!canOpenUrl(link.target)) return showError(`Seuls les sites, les adresses de courriel et les numéros de téléphone s'ouvrent depuis une cellule. Ce lien mène à « ${link.target} ».`);
+    return void files.openUrl(link.target).catch(showError);
+  }
+  const at = locate(book(), grid.sheet, link.location);
+  if (!at) return showError(`« ${link.location} » n'existe plus dans ce classeur.`);
+  if (at.sheet !== grid.sheet) {
+    if (book().getWorksheetsProperties()[at.sheet].state !== "visible") return showError("Ce lien mène à une feuille masquée.");
+    book().setSelectedSheet(at.sheet);
+    refresh();
+  }
+  if (!special()) grid.select(at.range.r1, at.range.c1, at.range);
+}
+
+function removeLink({ row, column }: Pick<CellLink, "row" | "column">) {
+  grid.change(() => book().deleteCellLink(grid.sheet, row, column));
+}
+
+/** Ajoute, modifie ou retire le lien d'une cellule : la cellule active, ou celle de `at`. */
+async function editLink(at: Pick<CellLink, "row" | "column"> = grid.cursor) {
+  if (!editor.commit()) return;
+  const { sheet } = grid;
+  const { row, column } = at;
+  const link = grid.linkAt(row, column);
+  if (link?.dynamic) return showError("Ce lien vient d'une formule : modifiez la formule de la cellule.");
+  const content = book().getCellContent(sheet, row, column);
+  const shown = book().getFormattedCellValue(sheet, row, column);
+  const chosen = await askLink(ask, book(), sheet, shown, link);
+  if (!chosen) return;
+  if (chosen === "remove") return removeLink({ row, column });
+  const target = "url" in chosen.target ? ({ type: "External", target: chosen.target.url } as const) : ({ type: "Internal", location: chosen.target.location } as const);
+  // Un texte inchangé garde sa formule ou son nombre.
+  const label = chosen.text === shown && content ? undefined : chosen.text || ("url" in chosen.target ? chosen.target.url : chosen.target.location);
+  grid.change(() => book().setCellLink(sheet, row, column, target, label));
+}
+
+/** Entrées de menu du lien de la cellule active. */
+const linkItems = (): MenuItem[] => {
+  const link = grid.linkAt(grid.cursor.row, grid.cursor.column);
+  return [
+    ...(link ? [{ label: "Ouvrir le lien", action: () => followLink(link) }] : []),
+    { label: link ? "Modifier le lien…" : "Lien…", shortcut: "⌘K", disabled: link?.dynamic, action: () => void editLink() },
+  ];
+};
+
+// Adresses écrites dans une table, ou dans la liste d'un tableau de bord.
+for (const type of ["mousedown", "click", "dblclick"] as const) {
+  document.addEventListener(
+    type,
+    (e) => {
+      const url = (e.target as Element).closest?.<HTMLElement>("[data-url]")?.dataset.url;
+      if (!url) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (type === "click") void files.openUrl(url).catch(showError);
+    },
+    true,
+  );
+}
+
 // --- Graphiques -----------------------------------------------------------------------------------
 
 /** Bulle des valeurs survolées. */
@@ -1198,7 +1273,7 @@ function gridMenu(event: MouseEvent, hit: Hit) {
     );
   } else if (hit.kind === "chart") {
     items.push({ label: "Modifier le graphique…", action: () => void editChart() }, { label: "Supprimer le graphique", shortcut: "⌫", action: () => removeChart() });
-  } else items.push(...rowItems(), SEP, ...columnItems(), SEP, { label: "Effacer le contenu", shortcut: "⌫", action: () => editor.clear() });
+  } else items.push(...rowItems(), SEP, ...columnItems(), SEP, ...linkItems(), { label: "Effacer le contenu", shortcut: "⌫", action: () => editor.clear() });
   // Point d'ancrage à l'endroit du clic.
   const anchor = document.createElement("span");
   anchor.style.cssText = `position:fixed;left:${event.clientX}px;top:${event.clientY}px;`;
@@ -1304,6 +1379,7 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       { label: "Graphique…", action: () => void newChart() },
       { label: "Tableau croisé…", action: () => void newPivot() },
       { label: "Somme", action: sum },
+      ...linkItems().slice(-1),
       { label: "Liste déroulante…", action: () => void editList() },
     ],
   },
@@ -1510,6 +1586,7 @@ document.addEventListener("keydown", (e) => {
     u: () => toggle("font.u"),
     a: selectAll,
     "\\": clearFormat,
+    k: () => void editLink(),
   };
   if (e.shiftKey) inGrid.l = toggleFilter;
   if (special()) for (const k of Object.keys(inGrid)) if (k !== "z" && k !== "y") delete inGrid[k];

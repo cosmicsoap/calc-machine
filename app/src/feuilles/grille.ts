@@ -14,8 +14,10 @@ import {
   type Workbook,
 } from "../moteur";
 import { group, step, tagged } from "../groupe";
+import type { CellLink } from "../liens";
 import { fillLists, listAt, readLists, type List } from "../listes";
 import { readFilter, type SheetFilter } from "../tri";
+import { isMac } from "../commun/platform";
 import { Axis } from "./axe";
 import { placeChart } from "../graphiques";
 import type { ChartZone } from "./trace-graphique";
@@ -51,6 +53,8 @@ export interface GridEvents {
   onList: () => void;
   /** Clic sur le bouton de filtre d'un titre de colonne. */
   onFilter: (column: number) => void;
+  /** Lien survolé, ou aucun ; `open` : clic avec ⌘ ou Ctrl. */
+  onLink: (link: CellLink | null, open: boolean) => void;
   /** Double-clic sur un graphique. */
   onChart: () => void;
   /** Valeurs survolées dans un graphique. */
@@ -66,6 +70,7 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
   private readonly canvas: HTMLCanvasElement;
   private readonly spacer: HTMLElement;
   private lists: List[] = [];
+  private links = new Map<number, CellLink>();
   filter: SheetFilter | null = null;
   /** Résultats de la recherche dans cette feuille, surlignés. Clés de `cellKey`. */
   found = new Set<number>();
@@ -170,6 +175,7 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
     this.columns = new Axis(this.book.getColumnSizes(sheet), LAST_COLUMN);
     this.merged = this.book.getMergedCells(sheet);
     this.lists = readLists(this.book, sheet);
+    this.links = new Map(this.book.getLinks(sheet).map((l) => [cellKey(l.row, l.column), l]));
     this.filter = readFilter(this.book, sheet);
     this.frozenRows = this.book.getFrozenRowsCount(sheet);
     this.frozenColumns = this.book.getFrozenColumnsCount(sheet);
@@ -255,6 +261,11 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
   private get frozenH() {
     return this.rows.start(this.frozenRows + 1);
   }
+
+  linkAt = (row: number, column: number) => this.links.get(cellKey(row, column));
+
+  /** Liens de la plage, sauf ceux des formules. */
+  linksIn = (r: Range) => [...this.links.values()].filter((l) => !l.dynamic && l.row >= r.r1 && l.row <= r.r2 && l.column >= r.c1 && l.column <= r.c2);
 
   listAt(row: number, column: number): List | undefined {
     return listAt(this.lists, row, column);
@@ -543,21 +554,28 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
       const { kind } = hit;
       if (hit.kind === "chart") {
         const { across, down } = hit;
+        this.events.onLink(null, false);
         s.style.cursor = across && down ? (across === down ? "nwse-resize" : "nesw-resize") : across ? "ew-resize" : down ? "ns-resize" : "default";
         this.events.onHover(this.zoneAt(hit.index, e), e);
         return;
       }
       this.events.onHover(null, e);
+      this.events.onLink(kind === "cell" ? (this.linkAt(hit.row, hit.column) ?? null) : null, false);
       s.style.cursor =
         kind === "columnEdge" ? "col-resize" : kind === "rowEdge" ? "row-resize" : kind === "handle" ? "crosshair" : kind === "list" || kind === "filter" ? "pointer" : "cell";
     });
-    s.addEventListener("mouseleave", (e) => this.events.onHover(null, e));
+    s.addEventListener("mouseleave", (e) => {
+      this.events.onHover(null, e);
+      this.events.onLink(null, false);
+    });
     s.addEventListener("mousedown", (e) => {
       if (e.button !== 0 || inScrollbar(e)) return;
       // Garde le clavier dans l'éditeur.
       e.preventDefault();
       const hit = this.hit(e.clientX, e.clientY);
-      if (hit.kind === "chart") this.dragChart(e, hit);
+      const link = hit.kind === "cell" && (isMac ? e.metaKey : e.ctrlKey) ? this.linkAt(hit.row, hit.column) : undefined;
+      if (link) this.events.onLink(link, true);
+      else if (hit.kind === "chart") this.dragChart(e, hit);
       else if (hit.kind === "columnEdge" || hit.kind === "rowEdge") this.dragEdge(e, hit.kind, hit.index);
       else if (hit.kind === "handle") this.dragFill();
       else if (hit.kind === "list" && !e.shiftKey && !this.events.onPoint(this.rangeOf(hit), true)) {

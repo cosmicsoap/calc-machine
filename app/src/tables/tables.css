@@ -763,3 +763,20 @@ body.table-on .toolbar > :not([data-action="undo"], [data-action="redo"]) {
 .drop-mark[hidden] {
   display: none;
 }
+
+/* Adresse écrite dans une cellule. */
+.tv-url {
+  flex: none;
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  cursor: pointer;
+}
+
+.tv-url:hover {
+  background: var(--hover);
+}

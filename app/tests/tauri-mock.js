@@ -41,6 +41,9 @@
           return;
         case "systeme":
           return "linux (x86_64)";
+        case "ouvrir_adresse":
+          window.__url = args.adresse;
+          return;
         case "ouvrir_lien":
           window.__link = args.adresse;
           return;

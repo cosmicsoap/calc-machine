@@ -12,6 +12,7 @@
 // de l'autre table : le moteur la décale quand des lignes disparaissent.
 
 import { parseShown } from "./graphiques";
+import { canOpenUrl, isJustUrl } from "./liens";
 import { group } from "./groupe";
 import { CELL_NUMBER, CELL_TEXT, LAST_ROW, closeParentheses, columnName, rangeName, type Range, type Workbook } from "./moteur";
 import { compareText } from "./tri";
@@ -734,11 +735,16 @@ export function readRange(book: Workbook, sheet: number, range: Range, header: b
   const rows = Array.from({ length: range.r2 - first + 1 }, (_, i) => first + i);
   const columns: ColumnSettings[] = [];
   const values: string[][] = rows.map(() => []);
+  const links = new Map(book.getLinks(sheet).flatMap((l) => (l.type === "External" && canOpenUrl(l.target) ? [[`${l.row}:${l.column}`, l.target]] : [])));
   for (let c = range.c1; c <= range.c2; c++) {
     const title = header ? book.getFormattedCellValue(sheet, range.r1, c).trim() : "";
     const full = rows.filter((r) => book.getCellContent(sheet, r, c) !== "");
     const kinds = new Set(full.map((r) => book.getCellType(sheet, r, c)));
-    const texts = rows.map((r) => book.getFormattedCellValue(sheet, r, c));
+    const urls = rows.map((r) => links.get(`${r}:${c}`) ?? "");
+    const shown = rows.map((r) => book.getFormattedCellValue(sheet, r, c));
+    // « exemple.fr ↗ » : l'adresse complète est plus utile. Sinon elle va dans sa propre colonne.
+    const swap = urls.every((url, i) => !url || isJustUrl(shown[i], url));
+    const texts = swap ? shown.map((t, i) => urls[i] || t) : shown;
     const column: ColumnSettings = { name: freeName(title || `Colonne ${columns.length + 1}`, columns.map((k) => k.name)), type: "texte" };
     let cells = texts;
     if (full.length && kinds.size === 1 && kinds.has(CELL_NUMBER)) {
@@ -766,6 +772,10 @@ export function readRange(book: Workbook, sheet: number, range: Range, header: b
     }
     columns.push(column);
     cells.forEach((text, i) => values[i].push(text));
+    if (!swap) {
+      columns.push({ name: freeName(`${column.name} (lien)`, columns.map((k) => k.name)), type: "texte" });
+      urls.forEach((url, i) => values[i].push(url));
+    }
   }
   return { columns, values };
 }

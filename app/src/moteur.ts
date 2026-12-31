@@ -25,7 +25,12 @@ export const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone |
 
 export const newWorkbook = (name: string) => new Model(name, "fr", timeZone(), "fr");
 
-export const readWorkbook = (bytes: Uint8Array) => Model.fromBytes(bytes, "fr");
+export function readWorkbook(bytes: Uint8Array) {
+  const book = Model.fromBytes(bytes, "fr");
+  // Sans quoi les liens écrits par une formule manquent.
+  book.evaluate();
+  return book;
+}
 
 export const columnName = columnNameFromNumber;
 

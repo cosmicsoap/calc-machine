@@ -221,3 +221,24 @@ fn reprend_et_exporte_les_graphiques() {
         assert_eq!(regles(&relu.octets, feuille), regles(&import.octets, feuille));
     }
 }
+
+/// Liens écrits puis relus dans un fichier Excel.
+#[test]
+fn garde_les_liens() {
+    use ironcalc_base::types::Link;
+    let mut m = Model::new_empty("t", "fr", "UTC", "fr").unwrap();
+    m.set_user_input(0, 1, 1, "https://exemple.fr/offre".into())
+        .unwrap();
+    m.set_user_input(0, 2, 1, "voir".into()).unwrap();
+    let lien = Link::External {
+        target: "https://exemple.org".into(),
+        tooltip: None,
+    };
+    m.set_cell_link(0, 2, 1, lien).unwrap();
+    let excel = cm_io_xlsx::exporter(&m.to_bytes()).unwrap();
+    let relu = cm_io_xlsx::importer(&excel, "relu", "UTC").unwrap();
+    let m = Model::from_bytes(&relu.octets, "fr").unwrap();
+    let liens = format!("{:?}", m.get_links(0).unwrap());
+    assert!(liens.contains("https://exemple.fr/offre"), "{liens}");
+    assert!(liens.contains("https://exemple.org"), "{liens}");
+}

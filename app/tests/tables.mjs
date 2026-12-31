@@ -255,6 +255,17 @@ test("table créée à partir d'un tableau : types devinés", (book) => {
   assert.equal(book.getWorksheetsProperties().length, 1);
 });
 
+test("tableau avec des liens : les adresses suivent", (book) => {
+  [["Poste", "Site"], ["Graphiste", "exemple.fr ↗"], ["Intégrateur", "exemple.org ↗"], ["Monteur", ""]].forEach((line, r) => line.forEach((text, c) => text && book.setUserInput(0, r + 1, c + 1, text)));
+  book.setCellLink(0, 2, 1, { type: "External", target: "https://a.fr/graphiste" });
+  book.setCellLink(0, 2, 2, { type: "External", target: "https://exemple.fr/1" });
+  book.setCellLink(0, 3, 2, { type: "External", target: "https://www.exemple.org/2" });
+  T.change(book, () => T.tableFromRange(book, 0, { r1: 1, c1: 1, r2: 4, c2: 2 }, true, "Offres"));
+  assert.deepEqual(table(book, "Offres").columns.map((c) => c.name), ["Poste", "Poste (lien)", "Site"]);
+  assert.deepEqual(texts(book, "Offres", "Poste (lien)"), ["https://a.fr/graphiste", "", ""]);
+  assert.deepEqual(texts(book, "Offres", "Site"), ["https://exemple.fr/1", "https://www.exemple.org/2", ""]);
+});
+
 test("relu après enregistrement, 5 000 lignes", (book) => {
   invoices(book);
   const t = table(book, "Mes factures");

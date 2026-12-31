@@ -54,6 +54,14 @@ Une formule commence par `=`. Les fonctions portent leur nom français et les ar
 
 Une cellule qui affiche `#####` contient un nombre trop large : élargissez la colonne.
 
+## Liens
+
+Une adresse écrite dans une cellule, comme `https://exemple.fr` ou une adresse de courriel, devient un lien. **Survolez** la cellule pour voir l'adresse, et cliquez dessus pour l'ouvrir ; **⌘ + clic** sur la cellule l'ouvre directement.
+
+**Insertion > Lien…** (⌘K) donne une adresse à une cellule en gardant son texte. Écrivez une adresse, ou des cellules du classeur comme `Feuille2!A1` pour y aller d'un clic. Le crayon de la bulle modifie le lien, la croix le retire. Les liens des fichiers Excel sont repris, et gardés à l'export.
+
+Dans une table, une adresse écrite dans une colonne de texte s'ouvre avec la flèche **↗**.
+
 ## Rechercher, trier, filtrer
 
 ### Rechercher et remplacer

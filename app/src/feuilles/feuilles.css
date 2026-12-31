@@ -937,3 +937,50 @@ html[data-theme="dark"] .chart-preview {
   font-weight: 500;
   white-space: nowrap;
 }
+
+.form-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.form-error {
+  margin: 8px 0 0;
+  color: #c0392b;
+}
+
+/* Lien d'une cellule, au survol. */
+.link-tip {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 420px;
+  padding: 3px 4px 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--page);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+  color: var(--ink);
+}
+
+.link-tip[hidden] {
+  display: none;
+}
+
+.link-open {
+  overflow: hidden;
+  padding: 4px 6px 4px 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.link-open:hover {
+  text-decoration: underline;
+}

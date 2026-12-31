@@ -1,5 +1,6 @@
 // Contenu et saisie d'une valeur de table, dans la grille ou dans une fiche.
 
+import { writtenUrl } from "../liens";
 import type { Workbook } from "../moteur";
 import { cellInput, cellText, isChecked, isInvalid, isLink, linkChoices, linkedRows, parseDate, splitChoices, type Column, type Table } from "../tables";
 import { compareText } from "../tri";
@@ -37,7 +38,18 @@ export function renderValue(el: HTMLElement, book: Workbook, table: Table, colum
   else if (column.type === "choixMultiples" && text) el.replaceChildren(...splitChoices(text).map((v) => chip(column, v)));
   else if (column.type === "fichiers" && text) el.replaceChildren(...splitChoices(text).map((name) => element("span", column.files?.[name] ? "tv-chip tv-file" : "tv-chip tv-file invalid", name)));
   else if (isLink(column) && text && !el.classList.contains("invalid")) el.replaceChildren(element("span", "tv-link", text));
-  else el.replaceChildren(element("span", "tv-text", text));
+  else {
+    el.replaceChildren(element("span", "tv-text", text));
+    const url = column.type === "texte" ? writtenUrl(text) : null;
+    if (url) {
+      const open = element("button", "tv-url", "↗");
+      open.type = "button";
+      open.tabIndex = -1;
+      open.dataset.url = url;
+      open.title = open.ariaLabel = "Ouvrir le lien";
+      el.append(open);
+    }
+  }
 }
 
 export interface EditResult {

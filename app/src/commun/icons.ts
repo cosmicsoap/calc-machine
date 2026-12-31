@@ -45,6 +45,7 @@ export const ICONS: Record<string, string> = {
   caret: svg('<path d="m9 6 6 6-6 6"/>'),
   panel: svg('<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15"/>'),
   back: svg('<path d="M19 12H5M11 6l-6 6 6 6"/>'),
+  pencil: svg('<path d="m5 19 1-4L16.5 4.5l3 3L9 18l-4 1Z"/>'),
   close: svg('<path d="m6 6 12 12M18 6 6 18"/>'),
   edit: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
   unlink: svg('<path d="M10 14a4 4 0 0 0 5.7 0l1.2-1.2M19 11l.3-.3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/><path d="M4 4l16 16"/>'),
