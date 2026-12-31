@@ -64,7 +64,7 @@ export interface Condition {
 export interface View {
   id: number;
   name: string;
-  kind: "table" | "fiches" | "calendrier";
+  kind: "table" | "fiches" | "calendrier" | "formulaire";
   /** Colonne de date d'un calendrier. La première, par défaut. */
   date?: number;
   filters: Condition[];

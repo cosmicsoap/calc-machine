@@ -46,6 +46,8 @@ const STEPS = [
   ["Règles de saisie", "Offres", "Écris 15 dans la colonne Intérêt.", "La valeur est refusée : il faut un nombre entre 0 et 10."],
   ["Notes", "Offres", "Survole la case au petit coin orange, puis ajoute une note ailleurs avec Insertion > Note…", "La note s'affiche à côté de la case, et suit sa ligne quand tu tries."],
   ["Calendrier", "Candidatures", "Clique sur la vue « Calendrier », puis fais glisser une candidature vers un autre jour.", "Elle change de jour, et sa date « Envoyée le » aussi."],
+  ["Formulaire", "Entreprises", "Clique sur le + à côté de la vue, puis Formulaire. Remplis-le et ajoute la ligne.", "« Ligne ajoutée. » s'affiche, et la ligne est dans « Toutes les lignes »."],
+  ["Noms", "Budget", "Sélectionne B2 à B7, écris « prévu » à la place de B2:B7 en haut à gauche, puis Entrée. Ailleurs, écris =SOMME(prévu).", "Le résultat est 1 385."],
   ["Reprise d'Excel", "Toutes", "Ouvre ton vrai suivi de candidatures avec Fichier > Ouvrir…", "Ses liens, ses couleurs et ses commentaires sont là. Ton fichier d'origine ne change pas."],
   ["Quitter", "Toutes", "⌘Q, puis rouvre l'application.", "Tout est là, même ce que tu venais d'écrire."],
   ["Formules", "Budget", "Change un montant de la colonne B.", "Le total, le reste et les graphiques suivent."],

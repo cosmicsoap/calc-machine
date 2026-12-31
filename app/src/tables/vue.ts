@@ -37,6 +37,7 @@ import {
 } from "../tables";
 import { askColumn, askFilters, askName, askSorts, filterText, type Ask } from "./fenetres";
 import { drawMonth } from "./calendrier";
+import { drawForm } from "./formulaire";
 import { askImport } from "./import";
 import { CellField, element, newSink, renderValue, type EditResult } from "./saisie";
 
@@ -101,6 +102,7 @@ export class TableView {
   private readonly rows = element("div", "tv-rows");
   private readonly gallery = element("div", "tv-gallery");
   private readonly calendar = element("div", "cal");
+  private readonly form = element("div", "form-view");
   private readonly side = element("aside", "tv-card");
   private readonly foot = element("div", "tv-foot");
 
@@ -129,7 +131,7 @@ export class TableView {
     this.canvas.append(this.head, this.rows);
     this.renewSink();
     this.scroller.append(this.canvas);
-    this.body.append(this.scroller, this.gallery, this.calendar, this.side);
+    this.body.append(this.scroller, this.gallery, this.calendar, this.form, this.side);
     this.root.append(this.bar, this.body, this.foot);
     this.scroller.addEventListener("scroll", () => this.draw());
     new ResizeObserver(() => this.draw()).observe(this.scroller);
@@ -211,7 +213,10 @@ export class TableView {
     if (this.card !== null && this.card > this.table.rows + 1) this.card = null;
     const gallery = this.view.kind === "fiches";
     const calendar = this.view.kind === "calendrier" && !!this.dateColumn;
-    this.scroller.hidden = gallery || calendar;
+    const form = this.view.kind === "formulaire";
+    this.scroller.hidden = gallery || calendar || form;
+    this.form.hidden = !form;
+    if (form) this.card = null;
     this.gallery.hidden = !gallery;
     this.calendar.hidden = !calendar;
     this.drawBar();
@@ -220,6 +225,7 @@ export class TableView {
     this.draw();
     if (gallery) this.drawGallery();
     if (calendar) this.drawCalendar();
+    if (form) this.drawForm();
     this.drawCard();
     this.drawFoot(seen.size);
   }
@@ -252,6 +258,7 @@ export class TableView {
   focus() {
     if (this.field) this.field.edit.focus();
     else if (this.view.kind === "fiches") this.gallery.focus({ preventScroll: true });
+    else if (!this.form.hidden) this.form.querySelector<HTMLElement>("input, select")?.focus({ preventScroll: true });
     else if (!this.calendar.hidden) this.calendar.focus({ preventScroll: true });
     else {
       // Une espace sélectionnée : la première touche la remplace, et le
@@ -834,7 +841,7 @@ export class TableView {
 
   private newViewItems = (): MenuItem[] => {
     const add = async (kind: View["kind"]) => {
-      const name = await askName(this.host.ask, "Nouvelle vue", kind === "fiches" ? "Fiches" : kind === "calendrier" ? "Calendrier" : `Vue ${this.table!.views.length + 1}`, "Créer");
+      const name = await askName(this.host.ask, "Nouvelle vue", kind === "fiches" ? "Fiches" : kind === "calendrier" ? "Calendrier" : kind === "formulaire" ? "Formulaire" : `Vue ${this.table!.views.length + 1}`, "Créer");
       if (!name) return;
       const from = kind === this.view.kind ? undefined : this.view;
       let id = 0;
@@ -845,6 +852,7 @@ export class TableView {
       { label: "Tableau", action: () => void add("table") },
       { label: "Fiches", action: () => void add("fiches") },
       { label: "Calendrier", disabled: !this.table!.columns.some((c) => c.type === "date"), action: () => void add("calendrier") },
+      { label: "Formulaire", action: () => void add("formulaire") },
     ];
   };
 
@@ -1238,6 +1246,24 @@ export class TableView {
     this.drawn = "";
     this.draw();
     this.side.querySelector<HTMLElement>(".tv-value[tabindex]")?.focus();
+  }
+
+  private drawForm(added = false) {
+    const table = this.table!;
+    drawForm(
+      this.form,
+      this.book,
+      table,
+      this.columns,
+      (values) => {
+        const row = table.rows + 2;
+        this.change(() => setCells(this.book, table.sheet, values.map((v) => ({ row, ...v }))));
+        if (this.table!.rows === table.rows) return;
+        this.drawForm(true);
+        this.focus();
+      },
+      added,
+    );
   }
 
   /** Colonne qui place les lignes dans le calendrier. */

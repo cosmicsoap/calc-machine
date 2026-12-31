@@ -1115,6 +1115,37 @@ await test("table : vue en calendrier, glisser et ajouter", async (page, t) => {
   assert.match(await page.locator(".tv-row").first().textContent(), new RegExp(on(13)));
 });
 
+await test("table : vue en formulaire", async (page, t) => {
+  await withTables(page, t);
+  const { k } = t;
+  await page.click(".tv-add");
+  await column(page, "Client", "reference", ["column-target", { label: "Clients" }]);
+  await page.click(".tv-add");
+  await column(page, "Échéance", "date");
+  await page.click(".tv-tab.add");
+  await page.locator(".menu-item", { hasText: "Formulaire" }).click();
+  await k.press("Enter");
+  const field = (label) => page.locator(".form-field", { has: page.locator(`label:text-is("${label}")`) }).locator("input, select");
+  await field("Objet").fill("Carte");
+  await field("Montant").fill("beaucoup");
+  await field("Statut").fill("Envoyé");
+  await field("Client").selectOption({ label: "Martin" });
+  await field("Échéance").fill("2027-02-03");
+  await page.click(".form-foot button");
+  assert.match(await page.textContent(".form-page"), /« beaucoup » n'est pas un nombre/);
+  await field("Montant").fill("12,5");
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/formulaire.png` });
+  await field("Montant").press("Enter");
+  await page.waitForTimeout(80);
+  assert.equal(await page.textContent(".form-done"), "Ligne ajoutée.");
+  assert.equal(await field("Objet").inputValue(), "");
+  assert.equal(await page.evaluate(() => document.activeElement?.id.startsWith("form-")), true);
+  await page.click(".form-foot button");
+  assert.match(await page.textContent(".form-done"), /au moins un champ/);
+  await page.locator(".tv-tab").first().click();
+  assert.match(await page.locator(".tv-row").nth(3).textContent(), /Carte12,5EnvoyéMartin03\/02\/2027/);
+});
+
 await test("table : importer un fichier met à jour les lignes", async (page, t) => {
   await withTables(page, t);
   const { menu, k, saved } = t;
