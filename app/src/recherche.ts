@@ -1,7 +1,8 @@
 // Rechercher et remplacer dans les cellules.
 
 import { choices, listAt, readLists } from "./listes";
-import { CELL_TEXT, type Workbook } from "./moteur";
+import { CELL_TEXT, typed, type Workbook } from "./moteur";
+import { accepts, boxValue } from "./regles";
 import { usedColumns } from "./tri";
 
 export interface Options {
@@ -91,7 +92,9 @@ export function replaceIn(book: Workbook, { sheet, row, column }: Match, text: s
   }
   if (next === value) return false;
   const list = listAt(readLists(book, sheet), row, column);
-  if (list?.strict && next && !choices(book, list).some((c) => c.label === next || c.input === next)) return false;
-  book.setUserInput(sheet, row, column, quote + next);
+  if (list?.check?.kind === "regle" && list.strict && !accepts(list.check, next)) return false;
+  if (list?.check?.kind === "case" && !boxValue(next)) return false;
+  if (list?.strict && !list.check && next && !choices(book, list).some((c) => c.label === next || c.input === next)) return false;
+  book.setUserInput(sheet, row, column, quote + (quote ? next : typed(next)));
   return true;
 }

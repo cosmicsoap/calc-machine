@@ -4,9 +4,10 @@
 // clavier : les accents (^ puis e) et les claviers chinois ou japonais
 // fonctionnent dès la première touche. Elle devient visible quand on écrit.
 
-import { closeParentheses, formulaRanges, parseRange, rangeName, type Range, type Workbook } from "../moteur";
+import { closeParentheses, formulaRanges, parseRange, rangeName, typed, type Range, type Workbook } from "../moteur";
 import { group } from "../groupe";
 import { choices } from "../listes";
+import { accepts, boxValue, expected } from "../regles";
 import { ChoiceMenu } from "./choix";
 import { fontOf, type Grid } from "./grille";
 
@@ -29,8 +30,8 @@ export class Editor {
     private readonly bar: HTMLTextAreaElement,
     private readonly nameBox: HTMLInputElement,
     private readonly book: () => Workbook,
-    /** Valeur refusée par une liste déroulante. */
-    private readonly refuse: (text: string) => void,
+    /** Valeur refusée par une liste ou une règle, ou acceptée malgré elle. */
+    private readonly refuse: (text: string, why?: string, kept?: boolean) => void,
   ) {
     this.cell = document.createElement("textarea");
     this.cell.className = "cell-editor";
@@ -134,7 +135,7 @@ export class Editor {
   /** Choix de la cellule, si elle a une liste déroulante. */
   private choices() {
     const list = this.grid.listAt(this.row, this.column);
-    return list && { list, all: choices(this.book(), list) };
+    return list && !list.check && { list, all: choices(this.book(), list) };
   }
 
   /** Ouvre ou ferme le menu des choix de la cellule active. */
@@ -186,14 +187,34 @@ export class Editor {
         return false;
       }
     }
+    const check = found || text === original ? undefined : this.grid.listAt(row, column);
+    let warning = "";
+    if (check?.check?.kind === "case" && text && !text.startsWith("=")) {
+      const value = boxValue(text);
+      if (value === null) {
+        this.cancel();
+        this.refuse(text, "Cette cellule est une case à cocher : cliquez dessus, ou écrivez VRAI ou FAUX.");
+        return false;
+      }
+      text = value;
+    } else if (check?.check?.kind === "regle" && !accepts(check.check, text)) {
+      warning = expected(check.check);
+      if (check.strict) {
+        this.cancel();
+        this.refuse(text, warning);
+        return false;
+      }
+    }
     this.close();
     if (text === original) return true;
+    if (this.book().getCellStyle(this.grid.sheet, row, column).style.num_fmt !== "@") text = typed(text);
     let done = true;
     this.grid.change(() => {
       done = false;
       this.book().setUserInput(this.grid.sheet, row, column, text);
       done = true;
     });
+    if (warning && done) this.refuse(text, warning, true);
     return done;
   }
 
@@ -353,7 +374,8 @@ export class Editor {
       }
       return;
     }
-    if (e.key === "F2") {
+    if (e.key === " " && !e.metaKey && !e.ctrlKey && !e.altKey && this.grid.toggleBoxes()) stop();
+    else if (e.key === "F2") {
       stop();
       this.open();
     } else if ((e.key === "Delete" || e.key === "Backspace") && !e.metaKey && !e.ctrlKey) {

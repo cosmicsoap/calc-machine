@@ -6,6 +6,7 @@
 // le canevas, comme la page de Typing Machine.
 
 import {
+  CELL_BOOLEAN,
   CELL_NUMBER,
   LAST_COLUMN,
   LAST_ROW,
@@ -15,13 +16,13 @@ import {
 } from "../moteur";
 import { group, step, tagged } from "../groupe";
 import type { CellLink } from "../liens";
-import { fillLists, listAt, readLists, type List } from "../listes";
+import { fillLists, listAt, type List } from "../listes";
 import { readFilter, type SheetFilter } from "../tri";
 import { isMac } from "../commun/platform";
 import { Axis } from "./axe";
 import { placeChart } from "../graphiques";
 import type { ChartZone } from "./trace-graphique";
-import { DARK, LIGHT, PADDING, Painter, type ShownChart, UI_FONT, fontOf, lineHeight } from "./dessin";
+import { BOX, DARK, LIGHT, PADDING, Painter, type ShownChart, UI_FONT, fontOf, lineHeight } from "./dessin";
 
 export { fontOf, lineHeight };
 
@@ -35,7 +36,7 @@ const ARROW = 18;
 export const REFERENCE_COLORS = ["#1155cc", "#c0392b", "#7b3fa0", "#1e7d46", "#b45f06", "#0b7285"];
 
 type Zone =
-  | { kind: "corner" | "handle" | "cell" | "list" | "filter" }
+  | { kind: "corner" | "handle" | "cell" | "list" | "filter" | "box" }
   | { kind: "column" | "row" }
   | { kind: "columnEdge" | "rowEdge"; index: number }
   /** Graphique, ou un coin ou un bord de celui qui est choisi : -1, 0 ou 1. */
@@ -69,7 +70,6 @@ export interface GridEvents {
 export class Grid extends Painter<CanvasRenderingContext2D> {
   private readonly canvas: HTMLCanvasElement;
   private readonly spacer: HTMLElement;
-  private lists: List[] = [];
   private links = new Map<number, CellLink>();
   filter: SheetFilter | null = null;
   /** Résultats de la recherche dans cette feuille, surlignés. Clés de `cellKey`. */
@@ -174,12 +174,11 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
     this.rows = new Axis(this.book.getRowSizes(sheet), LAST_ROW);
     this.columns = new Axis(this.book.getColumnSizes(sheet), LAST_COLUMN);
     this.merged = this.book.getMergedCells(sheet);
-    this.lists = readLists(this.book, sheet);
     this.links = new Map(this.book.getLinks(sheet).map((l) => [cellKey(l.row, l.column), l]));
     this.filter = readFilter(this.book, sheet);
     this.frozenRows = this.book.getFrozenRowsCount(sheet);
     this.frozenColumns = this.book.getFrozenColumnsCount(sheet);
-    this.loadCharts();
+    this.loadExtras();
     if (!this.chart) this.chosen = null;
     for (const c of this.charts) {
       this.lastRow = Math.max(this.lastRow, this.rows.at(this.rows.start(c.row) + c.dy + c.h) + 5);
@@ -271,11 +270,44 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
     return listAt(this.lists, row, column);
   }
 
+  /** Case à cocher de la cellule : cochée ou non, `null` s'il n'y en a pas. */
+  boxAt(row: number, column: number): boolean | null {
+    if (this.listAt(row, column)?.check?.kind !== "case" || this.mergedAt(row, column)) return null;
+    const content = this.book.getCellContent(this.sheet, row, column);
+    if (!content) return false;
+    // Une formule décide elle-même, et un autre texte reste écrit.
+    if (content.startsWith("=") || this.book.getCellType(this.sheet, row, column) !== CELL_BOOLEAN) return null;
+    return /^(vrai|true)$/i.test(content);
+  }
+
+  /** Coche ou décoche les cases de la sélection, d'après la cellule active. */
+  toggleBoxes(): boolean {
+    const { row, column } = this.cursor;
+    const on = this.boxAt(row, column);
+    if (on === null) return false;
+    const { sheet, selection: s } = this;
+    const cells: [number, number][] = [];
+    // Bornée aux cases : la sélection peut couvrir la feuille entière.
+    for (const list of this.lists) {
+      if (list.check?.kind !== "case") continue;
+      for (const r of list.ranges) {
+        for (let y = Math.max(s.r1, r.r1); y <= Math.min(s.r2, r.r2); y++) {
+          if (!this.rows.sizeOf(y)) continue;
+          for (let x = Math.max(s.c1, r.c1); x <= Math.min(s.c2, r.c2); x++) if (this.boxAt(y, x) === on) cells.push([y, x]);
+        }
+      }
+    }
+    const write = () => cells.forEach(([y, x]) => this.book.setUserInput(sheet, y, x, on ? "FALSE" : "TRUE"));
+    this.change(() => (cells.length > 1 ? group(this.book, write) : write()));
+    return true;
+  }
+
   /** Vrai si la cellule montre une flèche : liste, et assez de place. */
   private hasArrow(row: number, column: number) {
     return (
       this.lists.length > 0 &&
       this.columns.sizeOf(column) >= 2.5 * ARROW &&
+      this.listAt(row, column)?.check === undefined &&
       !!this.listAt(row, column) &&
       !this.mergedAt(row, column)
     );
@@ -356,6 +388,7 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
     const edge = this.x(column) + this.columns.sizeOf(column);
     if (edge - px < ARROW && this.hasFilter(row, column)) return { kind: "filter", ...at };
     if (edge - px < ARROW && this.hasArrow(row, column)) return { kind: "list", ...at };
+    if (this.boxAt(row, column) !== null && Math.abs(px - (edge - this.columns.sizeOf(column) / 2)) < BOX * 0.8) return { kind: "box", ...at };
     return { kind: "cell", ...at };
   }
 
@@ -562,7 +595,7 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
       this.events.onHover(null, e);
       this.events.onLink(kind === "cell" ? (this.linkAt(hit.row, hit.column) ?? null) : null, false);
       s.style.cursor =
-        kind === "columnEdge" ? "col-resize" : kind === "rowEdge" ? "row-resize" : kind === "handle" ? "crosshair" : kind === "list" || kind === "filter" ? "pointer" : "cell";
+        kind === "columnEdge" ? "col-resize" : kind === "rowEdge" ? "row-resize" : kind === "handle" ? "crosshair" : kind === "list" || kind === "filter" || kind === "box" ? "pointer" : "cell";
     });
     s.addEventListener("mouseleave", (e) => {
       this.events.onHover(null, e);
@@ -582,6 +615,9 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
         const { row, column } = this.cursor;
         if (row !== hit.row || column !== hit.column) this.select(hit.row, hit.column, undefined, false);
         this.events.onList();
+      } else if (hit.kind === "box" && !e.shiftKey && !this.events.onPoint(this.rangeOf(hit), true)) {
+        this.select(hit.row, hit.column, undefined, false);
+        this.toggleBoxes();
       } else if (hit.kind === "filter" && !e.shiftKey && !this.events.onPoint(this.rangeOf(hit), true)) {
         this.select(hit.row, hit.column, undefined, false);
         // Au relâchement : l'appui fermerait aussitôt la fenêtre du filtre.
@@ -708,7 +744,7 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
     if (extend) {
       const { row, column } = this.cursor;
       this.select(row, column, union(this.rangeOf({ ...hit, row, column }), range), false);
-    } else this.select(range.r1, range.c1, hit.kind === "cell" || hit.kind === "list" || hit.kind === "filter" ? undefined : range, false);
+    } else this.select(range.r1, range.c1, hit.kind === "cell" || hit.kind === "list" || hit.kind === "filter" || hit.kind === "box" ? undefined : range, false);
   }
 
   private dragSelection(event: MouseEvent, first: Hit) {

@@ -5,6 +5,7 @@
 
 import { keepColors } from "./couleurs";
 import { readCharts } from "./graphiques";
+import { readCheck, type Check } from "./regles";
 import { LAST_ROW, parseRange, rangeName, type Range, type Workbook } from "./moteur";
 
 export interface List {
@@ -16,6 +17,8 @@ export interface List {
   /** Numéro de la plage des choix ; 0 si les choix sont dans `values`. */
   source: number;
   values: string[];
+  /** Case à cocher ou règle de saisie, au lieu d'une liste de choix. */
+  check?: Check;
 }
 
 export interface Choice {
@@ -50,7 +53,7 @@ function rules(book: Workbook, sheet: number) {
 export const readLists = (book: Workbook, sheet: number): List[] =>
   rules(book, sheet)
     .filter((r) => r.kind === "liste")
-    .map(({ index, ranges, numbers, values }) => ({ index, ranges, strict: numbers[0] === 1, source: numbers[1], values }));
+    .map(({ index, ranges, numbers, values }) => ({ index, ranges, strict: numbers[0] === 1, source: numbers[1], values, check: readCheck(values) }));
 
 export const listAt = (lists: List[], row: number, column: number) =>
   lists.find((l) => l.ranges.some((r) => row >= r.r1 && row <= r.r2 && column >= r.c1 && column <= r.c2));
@@ -67,6 +70,7 @@ export function sourceOf(book: Workbook, list: List): { sheet: number; range: Ra
 }
 
 export function choices(book: Workbook, list: List): Choice[] {
+  if (list.check) return [];
   const source = sourceOf(book, list);
   const found = new Map<string, Choice>();
   if (!source) for (const label of list.values) found.set(label, { label, input: label });
@@ -167,7 +171,7 @@ const common = (a: Range, b: Range): Range[] => {
 export const copyLists = (book: Workbook, sheet: number, range: Range) =>
   readLists(book, sheet).flatMap((list) => {
     const parts = list.ranges.flatMap((r) => common(r, range)).map((r) => ({ r1: r.r1 - range.r1, r2: r.r2 - range.r1, c1: r.c1 - range.c1, c2: r.c2 - range.c1 }));
-    return parts.length ? [{ parts, strict: list.strict, values: choices(book, list).map((c) => c.label) }] : [];
+    return parts.length ? [{ parts, strict: list.strict, values: list.check ? list.values : choices(book, list).map((c) => c.label) }] : [];
   });
 
 export function pasteLists(book: Workbook, sheet: number, row: number, column: number, lists: ReturnType<typeof copyLists>) {

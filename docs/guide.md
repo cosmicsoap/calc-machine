@@ -103,6 +103,16 @@ Pour en créer une, sélectionnez les cellules puis **Données > Liste déroulan
 
 La même fenêtre sert à modifier ou à retirer la liste. Copier une cellule, ou tirer sur le petit carré de son coin, emporte sa liste.
 
+### Cases à cocher
+
+Sélectionnez des cellules, puis **Insertion > Cases à cocher**. Un clic sur la case, ou la barre d'espace, la coche ou la décoche ; sur plusieurs cellules sélectionnées, la barre d'espace les change toutes. Le même menu retire les cases.
+
+Une case cochée vaut `VRAI` : `=NB.SI(C2:C50;VRAI)` les compte, et une **couleur automatique** peut barrer les lignes cochées avec la formule `=$C2`.
+
+### Règles de saisie
+
+**Données > Règle de saisie…** limite ce qu'on peut écrire dans les cellules : un nombre, un nombre entier, une date ou un texte d'une certaine longueur, avec des limites. Une autre valeur est refusée, ou seulement signalée, avec le message de votre choix. Ce qui est collé n'est pas vérifié.
+
 ## Graphiques
 
 Placez-vous dans un tableau, ou sélectionnez-en une partie, puis **Insertion > Graphique…** ou le bouton de la barre d'outils. Un aperçu montre le résultat pendant le réglage.
@@ -244,7 +254,7 @@ Comme tout s'enregistre au fur et à mesure, Calc machine garde aussi des **vers
 
 **Fichier > Ouvrir…** (⌘O) ouvre aussi les fichiers **.xlsx**. Vous travaillez toujours sur une **copie** : le fichier d'origine n'est jamais modifié.
 
-- Les valeurs, les formules, la mise en forme, les volets figés, les filtres et les listes déroulantes sont repris.
+- Les valeurs, les formules, la mise en forme, les volets figés, les filtres, les listes déroulantes et les règles de saisie simples sont repris.
 - La police la plus utilisée du fichier est remplacée par Lexend ; les autres restent.
 - Les graphiques à un seul type (colonnes, barres, courbes, aires, secteurs, anneau, points) sont repris avec les couleurs de Calc machine, et gardés à l'export. Les autres, comme les graphiques combinés, ne le sont pas.
 - Les images, les commentaires, les tableaux croisés et les macros ne sont pas repris. Si le fichier en contient, Calc machine vous le dit à l'ouverture.

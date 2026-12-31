@@ -986,7 +986,7 @@ html[data-theme="dark"] .chart-preview {
 }
 
 /* Couleurs automatiques. Les aperçus montrent les couleurs du mode clair. */
-#message-body > :is(.color-rules, .color-form) {
+#message-body > :is(.color-rules, .color-form, .rule-form) {
   width: min(520px, 84vw);
   max-width: none;
 }
@@ -1039,11 +1039,13 @@ html[data-theme="dark"] .chart-preview {
   min-width: 0;
 }
 
+.rule-form label[hidden],
 .color-form label[hidden],
 .color-marks[hidden] {
   display: none;
 }
 
+.rule-form select,
 .color-form select {
   width: 100%;
 }

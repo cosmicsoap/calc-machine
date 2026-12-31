@@ -9,6 +9,14 @@
 //! AND(FALSE,"cm.source",source)                               plage des valeurs
 //! ```
 //!
+//! Une case à cocher ou une règle de saisie s'écrit comme une liste, avec un
+//! premier choix particulier (app/src/regles.ts) :
+//!
+//! ```text
+//! AND(FALSE,"cm.liste",1,0,"cm:case")
+//! AND(FALSE,"cm.liste",refuse,0,"cm:regle","nombre","entre","1","10","message")
+//! ```
+//!
 //! `refuse` : 1 si les autres valeurs sont refusées. `source` : numéro de la
 //! plage des valeurs, 0 si elles sont dans la règle. L'interface lit et écrit ces
 //! mêmes règles (app/src/listes.ts). À l'export, elles redeviennent des
@@ -124,12 +132,8 @@ pub fn reprendre(contenu: &[u8], modele: &mut Model) -> Result<Vec<String>, Erre
             .filter(|n| n.tag_name().name() == "dataValidation")
         {
             match regle.attribute("type") {
-                Some("list") => {}
                 None | Some("none") => continue,
-                Some(_) => {
-                    autres = true;
-                    continue;
-                }
+                Some(_) => {}
             }
             let plages: Vec<Plage> = regle
                 .attribute("sqref")
@@ -148,9 +152,18 @@ pub fn reprendre(contenu: &[u8], modele: &mut Model) -> Result<Vec<String>, Erre
                 continue;
             }
             let formule = enfant(&regle, "formula1").unwrap_or_default();
-            let Some(source) = lire_source(&formule, feuille, &index, &noms) else {
-                ignorees += 1;
-                continue;
+            let source = if regle.attribute("type") == Some("list") {
+                let Some(source) = lire_source(&formule, feuille, &index, &noms) else {
+                    ignorees += 1;
+                    continue;
+                };
+                source
+            } else {
+                let Some(valeurs) = lire_regle(&regle) else {
+                    autres = true;
+                    continue;
+                };
+                Source::Valeurs(valeurs)
             };
             let refuse = regle
                 .attribute("showErrorMessage")
@@ -189,9 +202,109 @@ pub fn reprendre(contenu: &[u8], modele: &mut Model) -> Result<Vec<String>, Erre
         )),
     }
     if autres {
-        pertes.push("les règles de saisie sur les nombres, les dates ou les textes".into());
+        pertes.push("les règles de saisie calculées par une formule".into());
     }
     Ok(pertes)
+}
+
+/// Type et comparaison dans une validation Excel et dans l'interface.
+const TYPES: [(&str, &str); 4] = [
+    ("decimal", "nombre"),
+    ("whole", "entier"),
+    ("date", "date"),
+    ("textLength", "longueur"),
+];
+const COMPARAISONS: [(&str, &str); 8] = [
+    ("between", "entre"),
+    ("notBetween", "hors"),
+    ("equal", "egal"),
+    ("notEqual", "different"),
+    ("greaterThan", "plus"),
+    ("greaterThanOrEqual", "auMoins"),
+    ("lessThan", "moins"),
+    ("lessThanOrEqual", "auPlus"),
+];
+/// Excel n'a pas de règle « n'importe quel nombre » : elle s'écrit avec ces limites.
+const SANS_LIMITE: [&str; 2] = ["-1000000000000", "1000000000000"];
+const DATES: [&str; 2] = ["0", "2958465"];
+
+fn limites(genre: &str) -> [&'static str; 2] {
+    match genre {
+        "date" => DATES,
+        "longueur" => ["0", SANS_LIMITE[1]],
+        _ => SANS_LIMITE,
+    }
+}
+
+/// Règle de saisie d'une validation Excel, si ses limites sont des nombres.
+fn lire_regle(regle: &Node) -> Option<Vec<String>> {
+    let genre = regle.attribute("type")?;
+    let a = enfant(regle, "formula1").unwrap_or_default();
+    if genre == "custom" {
+        let a = a.trim_start_matches('=').to_uppercase();
+        return a
+            .starts_with("ISLOGICAL(")
+            .then(|| vec!["cm:case".to_string()]);
+    }
+    let genre = TYPES.iter().find(|t| t.0 == genre)?.1;
+    let comparaison = regle.attribute("operator").unwrap_or("between");
+    let comparaison = COMPARAISONS.iter().find(|c| c.0 == comparaison)?.1;
+    let deux = matches!(comparaison, "entre" | "hors");
+    let b = if deux {
+        enfant(regle, "formula2").unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let nombre = |t: &str| t.parse::<f64>().is_ok_and(f64::is_finite);
+    if !nombre(&a) || (deux && !nombre(&b)) {
+        return None;
+    }
+    let message = regle.attribute("error").unwrap_or_default().trim();
+    let (comparaison, a, b) = if comparaison == "entre" && [a.as_str(), &b] == limites(genre) {
+        ("tout", String::new(), String::new())
+    } else {
+        (comparaison, a, b)
+    };
+    Some(vec![
+        "cm:regle".into(),
+        genre.into(),
+        comparaison.into(),
+        a,
+        b,
+        message.into(),
+    ])
+}
+
+/// Attributs et formules d'une validation Excel, pour une règle de l'interface.
+fn ecrire_regle(textes: &[String], plage: &str) -> Option<(String, Vec<String>)> {
+    if textes[0] == "cm:case" {
+        let premiere = lire_plage(plage.split_whitespace().next()?)?;
+        let cellule = format!("{}{}", colonne(premiere.c1), premiere.l1);
+        return Some((
+            "type=\"custom\" error=\"VRAI ou FAUX\"".into(),
+            vec![format!("ISLOGICAL({cellule})")],
+        ));
+    }
+    let genre = TYPES.iter().find(|t| Some(t.1) == textes.get(1).map(String::as_str))?;
+    let choisie = textes.get(2)?;
+    let (comparaison, formules) = if choisie == "tout" {
+        ("between", limites(genre.1).map(String::from).to_vec())
+    } else {
+        let c = COMPARAISONS.iter().find(|c| c.1 == choisie)?.0;
+        let formules = textes[3..].iter().take(2).filter(|t| !t.is_empty());
+        (c, formules.cloned().collect())
+    };
+    let mut attributs = format!("type=\"{}\" operator=\"{comparaison}\"", genre.0);
+    if let Some(message) = textes.get(5).filter(|m| !m.is_empty()) {
+        attributs.push_str(&format!(" error=\"{}\"", sur(message).replace('"', "&quot;")));
+    }
+    Some((attributs, formules))
+}
+
+fn sur(t: &str) -> String {
+    t.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 /// Ajoute une règle sans effet. Le moteur attend la langue du classeur.
@@ -377,7 +490,8 @@ pub struct Validation {
     feuille: usize,
     plage: String,
     refuse: bool,
-    formule: String,
+    attributs: String,
+    formules: Vec<String>,
 }
 
 /// Retire du classeur les règles des listes, à écrire ensuite dans le fichier
@@ -419,6 +533,19 @@ pub fn extraire(modele: &mut Model) -> Result<Vec<Validation>, Erreur> {
     }
     for (feuille, plage, nombres, textes) in listes {
         let numero = nombres.get(1).copied().unwrap_or(0);
+        let refuse = nombres.first() == Some(&1);
+        if textes.first().is_some_and(|t| t == "cm:case" || t == "cm:regle") {
+            if let Some((attributs, formules)) = ecrire_regle(&textes, &plage) {
+                validations.push(Validation {
+                    feuille,
+                    plage,
+                    refuse,
+                    attributs,
+                    formules,
+                });
+            }
+            continue;
+        }
         let formule = if numero > 0 {
             match sources.get(&numero) {
                 Some(s) => s.clone(),
@@ -438,8 +565,9 @@ pub fn extraire(modele: &mut Model) -> Result<Vec<Validation>, Erreur> {
         validations.push(Validation {
             feuille,
             plage,
-            refuse: nombres.first() == Some(&1),
-            formule,
+            refuse,
+            attributs: "type=\"list\"".into(),
+            formules: vec![formule],
         });
     }
     if !longues.is_empty() {
@@ -517,19 +645,26 @@ pub(crate) fn fin_de(xml: &str, elements: &[&str]) -> Result<usize, Erreur> {
 
 fn inserer(xml: &str, regles: &[&Validation]) -> Result<String, Erreur> {
     let position = fin_de(xml, &AVANT_VALIDATIONS)?;
-    let sur = |t: &str| {
-        t.replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-    };
     let mut bloc = format!("<dataValidations count=\"{}\">", regles.len());
     for r in regles {
+        // Une règle qui prévient seulement montre aussi son message.
+        let previent = !r.refuse && !r.attributs.contains("\"list\"");
         bloc.push_str(&format!(
-            "<dataValidation type=\"list\" allowBlank=\"1\" showErrorMessage=\"{}\" sqref=\"{}\"><formula1>{}</formula1></dataValidation>",
-            u8::from(r.refuse),
+            "<dataValidation {}{} allowBlank=\"1\" showErrorMessage=\"{}\" sqref=\"{}\">",
+            r.attributs,
+            if previent {
+                " errorStyle=\"warning\""
+            } else {
+                ""
+            },
+            u8::from(r.refuse || previent),
             r.plage,
-            sur(&r.formule),
         ));
+        for (i, f) in r.formules.iter().enumerate() {
+            let n = i + 1;
+            bloc.push_str(&format!("<formula{n}>{}</formula{n}>", sur(f)));
+        }
+        bloc.push_str("</dataValidation>");
     }
     bloc.push_str("</dataValidations>");
     Ok(format!("{}{bloc}{}", &xml[..position], &xml[position..]))

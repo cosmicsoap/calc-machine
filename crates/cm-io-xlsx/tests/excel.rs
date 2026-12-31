@@ -78,9 +78,9 @@ fn reprend_les_listes_deroulantes() {
     let import = cm_io_xlsx::importer(LISTES, "listes", "UTC").unwrap();
     let pertes = import.pertes.join(" ; ");
     assert!(pertes.contains("1 liste déroulante dont"), "{pertes}");
-    assert!(pertes.contains("règles de saisie"), "{pertes}");
+    assert!(!pertes.contains("règles de saisie"), "{pertes}");
     let suivi = regles(&import.octets, 0);
-    assert_eq!(suivi.len(), 3, "{suivi:?}");
+    assert_eq!(suivi.len(), 4, "{suivi:?}");
     // La colonne entière est réduite aux lignes utiles.
     assert_eq!(suivi[0].0, "B2:B5007");
     assert!(suivi[0].1.contains("\"cm.liste\";1;1"), "{suivi:?}");
@@ -274,4 +274,53 @@ fn garde_les_couleurs_automatiques() {
     let regle = &m.workbook.worksheets[0].conditional_formatting[0];
     assert_eq!(regle.range, "A2:D90");
     assert!(matches!(&regle.cf_rule, CfRule::Formula { formula, .. } if formula.contains("$B2")));
+}
+
+#[test]
+fn garde_les_cases_et_les_regles_de_saisie() {
+    use ironcalc_base::cf_types::{CfRule, CfRuleInput};
+    use ironcalc_base::types::Dxf;
+    let regles = [
+        ("A2:A9", "1;0;\"cm:case\""),
+        ("B2:B9", "1;0;\"cm:regle\";\"nombre\";\"entre\";\"1.5\";\"10\";\"De \"\"1,5\"\" à <10>\""),
+        ("C2:C9", "0;0;\"cm:regle\";\"date\";\"auMoins\";\"46023\";\"\";\"\""),
+        ("D2:D9", "1;0;\"cm:regle\";\"entier\";\"tout\";\"\";\"\";\"\""),
+        ("E2", "1;0;\"cm:regle\";\"longueur\";\"auPlus\";\"40\";\"\";\"\""),
+        ("F2", "1;0;\"cm:regle\";\"date\";\"tout\";\"\";\"\";\"\""),
+    ];
+    let mut m = Model::new_empty("t", "fr", "UTC", "fr").unwrap();
+    for (plage, arguments) in regles {
+        m.add_conditional_formatting(
+            0,
+            plage,
+            CfRuleInput::Formula {
+                formula: format!("=ET(FAUX;\"cm.liste\";{arguments})"),
+                format: Dxf::default(),
+                stop_if_true: false,
+            },
+        )
+        .unwrap();
+    }
+    let excel = cm_io_xlsx::exporter(&m.to_bytes()).unwrap();
+    if let Ok(chemin) = std::env::var("CM_ECRIRE") {
+        std::fs::write(chemin, &excel).unwrap();
+    }
+    let relu = cm_io_xlsx::importer(&excel, "relu", "UTC").unwrap();
+    assert!(relu.pertes.is_empty(), "{:?}", relu.pertes);
+    let m = Model::from_bytes(&relu.octets, "fr").unwrap();
+    let mut lues: Vec<(String, String)> = m
+        .get_conditional_formatting_list(0)
+        .unwrap()
+        .into_iter()
+        .filter_map(|r| match r.cf_rule {
+            CfRule::Formula { formula, .. } => Some((r.range, formula)),
+            _ => None,
+        })
+        .collect();
+    lues.sort();
+    for ((plage, formule), attendu) in lues.iter().zip(regles) {
+        assert_eq!(plage, attendu.0);
+        assert!(formule.ends_with(&format!("{})", attendu.1)), "{formule}");
+    }
+    assert_eq!(lues.len(), regles.len());
 }

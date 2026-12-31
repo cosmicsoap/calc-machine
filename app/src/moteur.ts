@@ -18,6 +18,7 @@ export const DEFAULT_FONT = "Lexend";
 /** Types de cellule renvoyés par le moteur. */
 export const CELL_NUMBER = 1;
 export const CELL_TEXT = 2;
+export const CELL_BOOLEAN = 4;
 
 export const loadEngine = () => init({ module_or_path: wasmUrl });
 
@@ -111,8 +112,11 @@ export function parseRows(text: string): string[][] {
 export function evenRows(text: string): string {
   const rows = parseRows(text);
   const width = Math.max(...rows.map((r) => r.length));
-  return rows.map((r) => Array.from({ length: width }, (_, i) => `"${(r[i] ?? "").replace(/"/g, '""')}"`).join("\t")).join("\n");
+  return rows.map((r) => Array.from({ length: width }, (_, i) => `"${typed(r[i] ?? "").replace(/"/g, '""')}"`).join("\t")).join("\n");
 }
+
+/** « VRAI » et « FAUX » : le moteur n'attend que leurs noms anglais, et en ferait des textes. */
+export const typed = (text: string) => (/^\s*vrai\s*$/i.test(text) ? "TRUE" : /^\s*faux\s*$/i.test(text) ? "FALSE" : text);
 
 /** Ajoute les parenthèses fermantes oubliées : « =SOMME(A1 » → « =SOMME(A1) ». */
 export function closeParentheses(formula: string): string {

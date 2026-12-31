@@ -23,6 +23,7 @@ import { Grid, type Hit } from "./feuilles/grille";
 import { layOut } from "./feuilles/impression";
 import { SheetPanel } from "./feuilles/panneau";
 import { askRule, askRules, type RuleAnswer } from "./feuilles/couleurs";
+import { askEntryRule } from "./feuilles/regle";
 import { askLink, LinkTip } from "./feuilles/lien";
 import { askPdfOptions } from "./feuilles/pdf";
 import type { ChartZone } from "./feuilles/trace-graphique";
@@ -30,6 +31,7 @@ import { Editor } from "./feuilles/saisie";
 import * as files from "./fichiers";
 import { addChart, deleteChart, type ChartSettings } from "./graphiques";
 import { buildRule, removeColor, saveColor } from "./couleurs";
+import { CHECKBOX, boxValue, writeCheck } from "./regles";
 import { group } from "./groupe";
 import { canOpenUrl, locate, type CellLink } from "./liens";
 import { choices, copyLists, forgetDeleted, parseSource, pasteLists, removeLists, setList, sourceName, sourceOf, type Source } from "./listes";
@@ -54,7 +56,7 @@ import { change as groupChange, tableFromRange } from "./tables";
 import { parseShown } from "./graphiques";
 import { askName } from "./tables/fenetres";
 import { TableView } from "./tables/vue";
-import { columnTitle, grownRange, guessHeader, readFilter, regionAround, sortRange, tableRange, writeFilter, type SortKey } from "./tri";
+import { columnTitle, grownRange, guessHeader, readFilter, regionAround, sortRange, tableRange, usedColumns, writeFilter, type SortKey } from "./tri";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -100,8 +102,9 @@ const grid: Grid = new Grid($("grid"), {
   },
   onError: showError,
 });
-const editor: Editor = new Editor(grid, $("formula"), $("name-box"), book, (text) => {
-  void ask("Valeur refusée", `« ${text} » n'est pas dans la liste déroulante de cette cellule.`, [["", "OK"]]);
+const editor: Editor = new Editor(grid, $("formula"), $("name-box"), book, (text, why, kept) => {
+  if (why) void ask(kept ? "Valeur à vérifier" : "Valeur refusée", `« ${text} » ne convient pas. ${why}`, [["", "OK"]]);
+  else void ask("Valeur refusée", `« ${text} » n'est pas dans la liste déroulante de cette cellule.`, [["", "OK"]]);
 });
 const linkTip = new LinkTip(grid, { open: followLink, edit: (link) => void editLink(link), remove: removeLink });
 const panel = new SheetPanel($("sheet-list"), {
@@ -785,7 +788,8 @@ function columnsAction(kind: "insertBefore" | "insertAfter" | "delete" | "hide" 
 async function editList() {
   const { sheet, selection } = grid;
   const { row, column } = grid.cursor;
-  const list = grid.listAt(row, column);
+  const current = grid.listAt(row, column);
+  const list = current?.check ? undefined : current;
   const from = list && sourceOf(book(), list);
   const form = document.createElement("div");
   form.className = "list-form";
@@ -817,6 +821,40 @@ async function editList() {
     return;
   }
   grid.change(() => setList(book(), sheet, selection, source, strict.checked));
+}
+
+/** Met des cases à cocher dans la sélection, ou les retire. */
+function toggleCheckboxes() {
+  if (!editor.commit()) return;
+  const { sheet, selection: s } = grid;
+  const { row, column } = grid.cursor;
+  const on = grid.listAt(row, column)?.check?.kind === "case";
+  grid.change(() =>
+    group(book(), () => {
+      if (on) return removeLists(book(), sheet, s);
+      // « oui », « x » ou « VRAI » déjà écrits deviennent des cases cochées.
+      for (const c of usedColumns(book(), sheet)) {
+        if (c < s.c1 || c > s.c2) continue;
+        for (const r of book().getRowsWithData(sheet, c)) {
+          if (r < s.r1 || r > s.r2) continue;
+          const content = book().getCellContent(sheet, r, c);
+          const value = content.startsWith("=") ? null : boxValue(content);
+          if (value) book().setUserInput(sheet, r, c, value);
+        }
+      }
+      setList(book(), sheet, s, { values: CHECKBOX }, true);
+    }),
+  );
+}
+
+async function editEntryRule() {
+  if (!editor.commit()) return;
+  const { sheet, selection } = grid;
+  const list = grid.listAt(grid.cursor.row, grid.cursor.column);
+  const current = list?.check?.kind === "regle" ? list.check : null;
+  const answer = await askEntryRule(ask, rangeName(selection), current, current ? list!.strict : true);
+  if (answer === "remove") grid.change(() => removeLists(book(), sheet, selection));
+  else if (answer) grid.change(() => setList(book(), sheet, selection, { values: writeCheck(answer.rule) }, answer.strict));
 }
 
 // --- Couleurs automatiques ------------------------------------------------------------------------
@@ -1315,7 +1353,7 @@ function gridMenu(event: MouseEvent, hit: Hit) {
     );
   } else if (hit.kind === "chart") {
     items.push({ label: "Modifier le graphique…", action: () => void editChart() }, { label: "Supprimer le graphique", shortcut: "⌫", action: () => removeChart() });
-  } else items.push(...rowItems(), SEP, ...columnItems(), SEP, ...linkItems(), { label: "Effacer le contenu", shortcut: "⌫", action: () => editor.clear() });
+  } else items.push(...rowItems(), SEP, ...columnItems(), SEP, ...linkItems(), checkboxItem(), { label: "Couleurs automatiques…", action: () => void editColors() }, { label: "Effacer le contenu", shortcut: "⌫", action: () => editor.clear() });
   // Point d'ancrage à l'endroit du clic.
   const anchor = document.createElement("span");
   anchor.style.cssText = `position:fixed;left:${event.clientX}px;top:${event.clientY}px;`;
@@ -1335,6 +1373,8 @@ function showPanel(on: boolean) {
   $("side-panel").hidden = !on;
   $("panel-show").hidden = on;
 }
+
+const checkboxItem = (): MenuItem => ({ label: "Cases à cocher", checked: grid.listAt(grid.cursor.row, grid.cursor.column)?.check?.kind === "case", action: toggleCheckboxes });
 
 const MENUS: { label: string; items: () => MenuItem[] }[] = [
   {
@@ -1422,8 +1462,8 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       { label: "Tableau croisé…", action: () => void newPivot() },
       { label: "Somme", action: sum },
       ...linkItems().slice(-1),
-      { label: "Couleurs automatiques…", action: () => void editColors() },
       { label: "Liste déroulante…", action: () => void editList() },
+      checkboxItem(),
     ],
   },
   {
@@ -1473,6 +1513,7 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       { label: "Appliquer de nouveau le filtre", disabled: !grid.filter?.columns.size, action: () => refilter() },
       SEP,
       { label: "Liste déroulante…", action: () => void editList() },
+      { label: "Règle de saisie…", action: () => void editEntryRule() },
       { label: "Tableau croisé…", action: () => void newPivot() },
       { label: "Créer une table avec ce tableau…", action: () => void toTable() },
     ],

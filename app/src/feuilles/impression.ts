@@ -44,7 +44,7 @@ class SheetPrinter extends Painter<Tracer> {
     this.columns = new Axis(book.getColumnSizes(sheet), LAST_COLUMN);
     this.merged = book.getMergedCells(sheet);
     this.frozenRows = book.getFrozenRowsCount(sheet);
-    this.loadCharts();
+    this.loadExtras();
   }
 
   protected x(column: number) {

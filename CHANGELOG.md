@@ -2,6 +2,9 @@
 
 - **Liens** : survolez une cellule qui a un lien pour l'ouvrir, le modifier ou le retirer. **Insertion > Lien…** (⌘K) en ajoute un, vers un site, une adresse de courriel ou une autre feuille. Dans une table, une adresse s'ouvre avec la flèche ↗.
 - **Couleurs automatiques** : **Format > Couleurs automatiques…** colore une ligne ou une cellule selon son contenu, par exemple les lignes « Écarté » en gris ou les dates passées en rouge. Il propose aussi des dégradés et des barres. Les règles des fichiers Excel sont reprises et modifiables.
+- **Cases à cocher** : **Insertion > Cases à cocher** en met dans les cellules sélectionnées. Un clic ou la barre d'espace les coche.
+- **Règles de saisie** : **Données > Règle de saisie…** n'accepte dans une cellule qu'un nombre, une date ou un texte dans les limites choisies. Celles des fichiers Excel sont reprises.
+- **VRAI** et **FAUX** écrits ou collés dans une cellule sont reconnus par les formules.
 - Sur **Mac**, les menus du système et ses fenêtres Ouvrir et Enregistrer sont en français. ⌘A y sélectionne toute la feuille, ⌘W ferme le classeur et ⌘Q enregistre avant de quitter.
 - **Annuler** montre la feuille où le changement est défait, au lieu de le défaire sans rien dire dans une autre.
 - Corrections : une **colonne calculée** pouvait être refusée quand elle citait une colonne du même nom dans une autre table. Dans un **PDF**, un trait ne barre plus les graphiques. À l'export **Excel**, les graphiques gardent leur place et ne se recouvrent plus.

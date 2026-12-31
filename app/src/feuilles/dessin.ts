@@ -1,8 +1,9 @@
 // Dessin des cellules d'une feuille : à l'écran (grille.ts) et sur les pages
 // d'un PDF (impression.ts).
 
-import { CELL_NUMBER, CELL_TEXT, fontName, type CellStyle, type MergedCell, type Range, type Workbook } from "../moteur";
+import { CELL_BOOLEAN, CELL_NUMBER, CELL_TEXT, fontName, type CellStyle, type MergedCell, type Range, type Workbook } from "../moteur";
 import type { CfDataBar } from "@ironcalc/wasm";
+import { readLists, type List } from "../listes";
 import { chartData, readCharts, type Chart, type ChartData } from "../graphiques";
 import type { Axis } from "./axe";
 import { drawChart, type ChartZone } from "./trace-graphique";
@@ -14,6 +15,8 @@ const POINT = 4 / 3;
 const OVERFLOW = 8;
 /** Place d'une icône de mise en forme conditionnelle. */
 const ICON = 15;
+/** Côté d'une case à cocher, et place où un clic la coche. */
+export const BOX = 14;
 
 /** Contours des icônes d'Excel, autour de leur centre. Les autres sont des ronds. */
 const arrow = (angle: number): [number, number][] =>
@@ -105,6 +108,7 @@ export abstract class Painter<P extends Pen = Pen> {
   protected merged: MergedCell[] = [];
   protected charts: ShownChart[] = [];
   protected colors: Colors = LIGHT;
+  protected lists: List[] = [];
 
   abstract get sheet(): number;
   /** Position d'une colonne ou d'une ligne, en pixels à 100 %. */
@@ -179,9 +183,10 @@ export abstract class Painter<P extends Pen = Pen> {
     }
 
     this.paintBehind(part);
+    const boxes = this.checkboxes(part, block.texts);
     const filled = new Set(block.texts.filter((c) => c.text).map((c) => c.row * 32768 + c.column));
     for (const cell of block.texts) {
-      if (!cell.text || this.mergedAt(cell.row, cell.column)) continue;
+      if (!cell.text || boxes.has(cell.row * 32768 + cell.column) || this.mergedAt(cell.row, cell.column)) continue;
       const h = this.rows.sizeOf(cell.row);
       const w = this.columns.sizeOf(cell.column);
       if (!h || !w) continue;
@@ -228,6 +233,54 @@ export abstract class Painter<P extends Pen = Pen> {
     }
   }
 
+  /** Dessine les cases à cocher. Renvoie leurs cellules : un autre texte reste écrit. */
+  private checkboxes(part: Range, texts: { row: number; column: number; text: string; cell_type: number }[]): Set<number> {
+    const boxes = new Set<number>();
+    const ranges = this.lists.flatMap((l) => (l.check?.kind === "case" ? l.ranges : []));
+    if (!ranges.length) return boxes;
+    const written = new Map(texts.filter((t) => t.text).map((t) => [t.row * 32768 + t.column, t]));
+    const { ctx } = this;
+    for (const range of ranges) {
+      for (let r = Math.max(part.r1, range.r1); r <= Math.min(part.r2, range.r2); r++) {
+        const h = this.rows.sizeOf(r);
+        if (!h) continue;
+        for (let c = Math.max(part.c1, range.c1); c <= Math.min(part.c2, range.c2); c++) {
+          const key = r * 32768 + c;
+          const w = this.columns.sizeOf(c);
+          const cell = written.get(key);
+          if (!w || boxes.has(key) || (cell && cell.cell_type !== CELL_BOOLEAN) || this.mergedAt(r, c)) continue;
+          boxes.add(key);
+          const side = Math.min(BOX, w - 3, h - 3);
+          if (side < 4) continue;
+          const x = Math.round(this.x(c) + (w - 1 - side) / 2);
+          const y = Math.round(this.y(r) + (h - 1 - side) / 2);
+          const on = !!cell && /^(vrai|true)$/i.test(cell.text);
+          const corner = 3;
+          ctx.beginPath();
+          ctx.arc(x + corner, y + corner, corner, Math.PI, 1.5 * Math.PI);
+          ctx.arc(x + side - corner, y + corner, corner, 1.5 * Math.PI, 2 * Math.PI);
+          ctx.arc(x + side - corner, y + side - corner, corner, 0, 0.5 * Math.PI);
+          ctx.arc(x + corner, y + side - corner, corner, 0.5 * Math.PI, Math.PI);
+          ctx.closePath();
+          ctx.fillStyle = on ? this.colors.accent : this.colors.page;
+          ctx.fill();
+          ctx.lineWidth = 1.3;
+          ctx.strokeStyle = on ? this.colors.accent : "#8b949e";
+          ctx.stroke();
+          if (!on) continue;
+          ctx.lineWidth = 1.8;
+          ctx.strokeStyle = this.colors.page;
+          ctx.beginPath();
+          ctx.moveTo(x + side * 0.22, y + side * 0.52);
+          ctx.lineTo(x + side * 0.42, y + side * 0.72);
+          ctx.lineTo(x + side * 0.79, y + side * 0.3);
+          ctx.stroke();
+        }
+      }
+    }
+    return boxes;
+  }
+
   /** Barre d'une cellule, à partir du zéro de sa plage. */
   private paintBar(bar: CfDataBar, x: number, y: number, w: number, h: number) {
     if (w < 8 || h < 8) return;
@@ -257,7 +310,8 @@ export abstract class Painter<P extends Pen = Pen> {
     ctx.restore();
   }
 
-  protected loadCharts() {
+  protected loadExtras() {
+    this.lists = readLists(this.book, this.sheet);
     this.charts = readCharts(this.book, this.sheet).map((chart) => ({ ...chart, values: chartData(this.book, chart) }));
   }
 

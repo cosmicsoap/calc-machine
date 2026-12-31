@@ -1152,6 +1152,91 @@ await test("couleurs automatiques : ajouter, modifier, supprimer, barres", async
   assert.equal(await fill(1, 2), "e8eaed");
 });
 
+await test("cases à cocher : clic, espace, saisie, VRAI reconnu", async (page, t) => {
+  const { type, go, k, content, shown, menu, at } = t;
+  await type("A1", "vrai", "=NB.SI(B1:B4;VRAI)");
+  assert.equal(await shown("A1"), "VRAI");
+  await type("B1", "oui", "autre texte");
+  await go("B1:B4");
+  await menu("Insertion", "Cases à cocher");
+  assert.equal(await shown("A2"), "1");
+  await page.mouse.click(...(await at(2, 3)));
+  assert.equal(await page.inputValue("#name-box"), "B3");
+  assert.equal(await page.inputValue("#formula"), "VRAI");
+  await k.press("Space");
+  assert.equal(await content("B3"), "FAUX");
+  // Cliquer à côté de la case sélectionne seulement.
+  const [x, y] = await at(2, 4);
+  await page.mouse.click(x - 35, y);
+  assert.equal(await page.inputValue("#formula"), "");
+  // Espace coche toute la sélection, en un seul pas ; l'autre texte reste.
+  await go("B3:B4");
+  await k.press("Space");
+  assert.equal(await shown("A2"), "3");
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/cases.png` });
+  await k.press("Control+z");
+  assert.equal(await shown("A2"), "1");
+  assert.equal(await content("B2"), "autre texte");
+  await type("B4", "x");
+  assert.equal(await content("B4"), "VRAI");
+  await go("B4");
+  await k.type("bof");
+  await k.press("Enter");
+  await page.waitForFunction(() => /case à cocher/.test(document.querySelector("#message-body").textContent));
+  await page.click("#message button");
+  assert.equal(await content("B4"), "VRAI");
+  await go("B1:B4");
+  await menu("Insertion", "Cases à cocher");
+  await go("B3");
+  await k.press("Space");
+  await k.press("Escape");
+  assert.equal(await content("B3"), "FAUX");
+});
+
+await test("règles de saisie : refus, message, avertissement", async (page, t) => {
+  const { type, go, k, content, menu } = t;
+  const refused = async (cell, value, message) => {
+    await go(cell);
+    await k.type(value);
+    await k.press("Enter");
+    await page.waitForFunction((m) => document.querySelector("#message").open && document.querySelector("#message-body").textContent.replace(/\s/g, " ").includes(m), message);
+    await page.click("#message button");
+  };
+  await go("A1:A5");
+  await menu("Données", "Règle de saisie…");
+  await page.click("#message button.primary");
+  await page.waitForFunction(() => /Écrivez un nombre/.test(document.querySelector(".form-error").textContent));
+  await page.fill("#rule-a", "10");
+  await page.fill("#rule-b", "1,5");
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/regle.png` });
+  await page.click("#message button.primary");
+  await page.waitForTimeout(80);
+  await type("A1", "2,5");
+  await refused("A1", "12", "attend un nombre entre 1,5 et 10");
+  assert.equal(await content("A1"), "2,5");
+  await refused("A2", "abc", "attend un nombre");
+  assert.equal(await content("A2"), "");
+  // Prévenir seulement, avec une date et un message.
+  await go("B1");
+  await menu("Données", "Règle de saisie…");
+  await page.selectOption("#rule-type", "date");
+  await page.selectOption("#rule-operator", "auMoins");
+  await page.fill("#rule-a", "1/1/2026");
+  await page.fill("#rule-message", "Date de cette année ?");
+  await page.uncheck("#rule-strict");
+  await page.click("#message button.primary");
+  await page.waitForTimeout(80);
+  await refused("B1", "03/02/2025", "Date de cette année ?");
+  assert.equal(await content("B1"), "03/02/2025");
+  await go("B1");
+  await menu("Données", "Règle de saisie…");
+  assert.equal(await page.inputValue("#rule-a"), "01/01/2026");
+  await page.click("#message button[value=remove]");
+  await page.waitForTimeout(80);
+  await type("B1", "texte libre");
+  assert.equal(await content("B1"), "texte libre");
+});
+
 await test("liens : survol, ouverture, ajout, effacement", async (page, t) => {
   const { type, go, k, content, shown, menu } = t;
   const opened = () => page.evaluate(() => window.__url ?? null);
