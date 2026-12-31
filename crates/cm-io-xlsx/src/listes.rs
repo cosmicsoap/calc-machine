@@ -32,30 +32,30 @@ const MARGE: i32 = 5_000;
 /// Longueur maximale d'une liste écrite dans la validation elle-même.
 const MAX_TEXTE: usize = 255;
 
-type Archive<'a> = zip::ZipArchive<Cursor<&'a [u8]>>;
+pub(crate) type Archive<'a> = zip::ZipArchive<Cursor<&'a [u8]>>;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-struct Plage {
-    l1: i32,
-    c1: i32,
-    l2: i32,
-    c2: i32,
+pub(crate) struct Plage {
+    pub l1: i32,
+    pub c1: i32,
+    pub l2: i32,
+    pub c2: i32,
 }
 
-enum Source {
+pub(crate) enum Source {
     Valeurs(Vec<String>),
     Plage(u32, Plage),
 }
 
-fn lecture(e: impl ToString) -> Erreur {
+pub(crate) fn lecture(e: impl ToString) -> Erreur {
     Erreur::Lecture(e.to_string())
 }
 
-fn ecriture(e: impl ToString) -> Erreur {
+pub(crate) fn ecriture(e: impl ToString) -> Erreur {
     Erreur::Ecriture(e.to_string())
 }
 
-fn texte(archive: &mut Archive, nom: &str) -> Result<String, Erreur> {
+pub(crate) fn texte(archive: &mut Archive, nom: &str) -> Result<String, Erreur> {
     let mut octets = Vec::new();
     archive
         .by_name(nom)
@@ -66,7 +66,7 @@ fn texte(archive: &mut Archive, nom: &str) -> Result<String, Erreur> {
 }
 
 /// Nom et fichier de chaque feuille.
-fn feuilles(archive: &mut Archive) -> Result<Vec<(String, String)>, Erreur> {
+pub(crate) fn feuilles(archive: &mut Archive) -> Result<Vec<(String, String)>, Erreur> {
     let classeur = texte(archive, "xl/workbook.xml")?;
     let liens = texte(archive, "xl/_rels/workbook.xml.rels")?;
     let liens = Document::parse(&liens).map_err(lecture)?;
@@ -195,7 +195,7 @@ pub fn reprendre(contenu: &[u8], modele: &mut Model) -> Result<Vec<String>, Erre
 }
 
 /// Ajoute une règle sans effet. Le moteur attend la langue du classeur.
-fn ajouter(
+pub(crate) fn ajouter(
     modele: &mut Model,
     feuille: u32,
     plage: &str,
@@ -241,7 +241,7 @@ fn enfant(noeud: &Node, nom: &str) -> Option<String> {
     )
 }
 
-fn noms_definis(classeur: &str) -> HashMap<String, String> {
+pub(crate) fn noms_definis(classeur: &str) -> HashMap<String, String> {
     let Ok(xml) = Document::parse(classeur) else {
         return HashMap::new();
     };
@@ -251,7 +251,7 @@ fn noms_definis(classeur: &str) -> HashMap<String, String> {
         .collect()
 }
 
-fn lire_source(
+pub(crate) fn lire_source(
     formule: &str,
     feuille: u32,
     index: &HashMap<String, u32>,
@@ -288,7 +288,7 @@ fn lire_source(
 }
 
 /// Lit « A2 », « $A$2:$A$9 » ou « A:A ».
-fn lire_plage(texte: &str) -> Option<Plage> {
+pub(crate) fn lire_plage(texte: &str) -> Option<Plage> {
     let coin = |t: &str| -> Option<(Option<i32>, i32)> {
         let t = t.replace('$', "");
         let n = t.find(|c: char| c.is_ascii_digit()).unwrap_or(t.len());
@@ -322,7 +322,7 @@ fn lire_plage(texte: &str) -> Option<Plage> {
     })
 }
 
-fn colonne(mut n: i32) -> String {
+pub(crate) fn colonne(mut n: i32) -> String {
     let mut nom = String::new();
     while n > 0 {
         nom.insert(0, (b'A' + ((n - 1) % 26) as u8) as char);
@@ -331,7 +331,7 @@ fn colonne(mut n: i32) -> String {
     nom
 }
 
-fn ecrire_plage(p: &Plage) -> String {
+pub(crate) fn ecrire_plage(p: &Plage) -> String {
     let debut = format!("{}{}", colonne(p.c1), p.l1);
     if (p.l1, p.c1) == (p.l2, p.c2) {
         return debut;
@@ -340,7 +340,7 @@ fn ecrire_plage(p: &Plage) -> String {
 }
 
 /// Arguments d'une règle qui commence par ce repère : nombres puis textes.
-fn arguments(regle: &CfRule, repere: &str) -> Option<(Vec<usize>, Vec<String>)> {
+pub(crate) fn arguments(regle: &CfRule, repere: &str) -> Option<(Vec<usize>, Vec<String>)> {
     let CfRule::Formula { formula, .. } = regle else {
         return None;
     };
@@ -487,32 +487,36 @@ pub fn ecrire(excel: Vec<u8>, validations: &[Validation]) -> Result<Vec<u8>, Err
     Ok(sortie.finish().map_err(ecriture)?.into_inner())
 }
 
+/// Excel impose l'ordre des éléments d'une feuille : les validations suivent ceux-ci.
+pub(crate) const AVANT_VALIDATIONS: [&str; 12] = [
+    "sheetData",
+    "sheetCalcPr",
+    "sheetProtection",
+    "protectedRanges",
+    "scenarios",
+    "autoFilter",
+    "sortState",
+    "dataConsolidate",
+    "customSheetViews",
+    "mergeCells",
+    "phoneticPr",
+    "conditionalFormatting",
+];
+
+/// Fin du dernier de ces éléments dans une feuille.
+pub(crate) fn fin_de(xml: &str, elements: &[&str]) -> Result<usize, Erreur> {
+    let document = Document::parse(xml).map_err(ecriture)?;
+    document
+        .root_element()
+        .children()
+        .filter(|n| elements.contains(&n.tag_name().name()))
+        .map(|n| n.range().end)
+        .max()
+        .ok_or_else(|| Erreur::Ecriture("feuille sans données".into()))
+}
+
 fn inserer(xml: &str, regles: &[&Validation]) -> Result<String, Erreur> {
-    // Excel impose l'ordre des éléments : les validations suivent ceux-ci.
-    let avant = [
-        "sheetData",
-        "sheetCalcPr",
-        "sheetProtection",
-        "protectedRanges",
-        "scenarios",
-        "autoFilter",
-        "sortState",
-        "dataConsolidate",
-        "customSheetViews",
-        "mergeCells",
-        "phoneticPr",
-        "conditionalFormatting",
-    ];
-    let position = {
-        let document = Document::parse(xml).map_err(ecriture)?;
-        document
-            .root_element()
-            .children()
-            .filter(|n| avant.contains(&n.tag_name().name()))
-            .map(|n| n.range().end)
-            .max()
-            .ok_or_else(|| Erreur::Ecriture("feuille sans données".into()))?
-    };
+    let position = fin_de(xml, &AVANT_VALIDATIONS)?;
     let sur = |t: &str| {
         t.replace('&', "&amp;")
             .replace('<', "&lt;")

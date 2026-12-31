@@ -1,5 +1,6 @@
 ## 31 décembre 2026
 
+- **Graphiques** : **Insertion > Graphique…** en dessine un à partir d'un tableau, en colonnes, barres, courbes, aires, secteurs, anneau ou nuage de points. Il suit les données, se déplace à la souris, et les graphiques simples des fichiers Excel sont repris et gardés à l'export.
 - **Export PDF** : **Fichier > Exporter en PDF…** (⌘P) met la feuille, la sélection ou tout le classeur en pages, avec les lignes figées répétées en haut.
 - Correction : **coller un tableau** venu d'un autre logiciel perdait la suite après une ligne vide ou plus courte. Les colonnes s'élargissent aussi quand un nombre collé ne tient pas.
 - **Fusionner** des cellules remplies demande maintenant quoi garder, au lieu d'afficher une erreur.

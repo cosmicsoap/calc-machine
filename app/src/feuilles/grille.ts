@@ -16,7 +16,9 @@ import {
 import { listAt, readLists, type List } from "../listes";
 import { readFilter, type SheetFilter } from "../tri";
 import { Axis } from "./axe";
-import { DARK, LIGHT, PADDING, Painter, UI_FONT, fontOf, lineHeight } from "./dessin";
+import { placeChart } from "../graphiques";
+import type { ChartZone } from "./trace-graphique";
+import { DARK, LIGHT, PADDING, Painter, type ShownChart, UI_FONT, fontOf, lineHeight } from "./dessin";
 
 export { fontOf, lineHeight };
 
@@ -32,7 +34,9 @@ export const REFERENCE_COLORS = ["#1155cc", "#c0392b", "#7b3fa0", "#1e7d46", "#b
 type Zone =
   | { kind: "corner" | "handle" | "cell" | "list" | "filter" }
   | { kind: "column" | "row" }
-  | { kind: "columnEdge" | "rowEdge"; index: number };
+  | { kind: "columnEdge" | "rowEdge"; index: number }
+  /** Graphique, ou un coin ou un bord de celui qui est choisi : -1, 0 ou 1. */
+  | { kind: "chart"; index: number; across: number; down: number };
 
 export type Hit = Zone & { row: number; column: number };
 
@@ -46,6 +50,10 @@ export interface GridEvents {
   onList: () => void;
   /** Clic sur le bouton de filtre d'un titre de colonne. */
   onFilter: (column: number) => void;
+  /** Double-clic sur un graphique. */
+  onChart: () => void;
+  /** Valeurs survolées dans un graphique. */
+  onHover: (zone: ChartZone | null, event: MouseEvent) => void;
   onMenu: (event: MouseEvent, hit: Hit) => void;
   /** Vrai si le clic sert à citer une plage dans la formule en cours. */
   onPoint: (range: Range, done: boolean) => boolean;
@@ -72,6 +80,11 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
   references: Range[] = [];
   /** Plage copiée, entourée de tirets. */
   copied: { sheet: number; range: Range } | null = null;
+  /** Place, dans la feuille, du graphique choisi. */
+  private chosen: number | null = null;
+  /** Rectangle du graphique pendant un déplacement. */
+  private moving: { x: number; y: number; w: number; h: number } | null = null;
+  private zones = new Map<number, ChartZone[]>();
   private fill: Range | null = null;
   private guide: { axis: "column" | "row"; position: number } | null = null;
   /** Position de défilement de chaque feuille. */
@@ -120,6 +133,7 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
     if (!same) {
       this.references = [];
       this.fill = null;
+      this.chosen = null;
       const end = this.usedCorner();
       this.lastRow = Math.min(LAST_ROW, Math.max(200, end.row + 100));
       this.lastColumn = Math.min(LAST_COLUMN, Math.max(30, end.column + 10));
@@ -158,8 +172,37 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
     this.filter = readFilter(this.book, sheet);
     this.frozenRows = this.book.getFrozenRowsCount(sheet);
     this.frozenColumns = this.book.getFrozenColumnsCount(sheet);
+    this.loadCharts();
+    if (!this.chart) this.chosen = null;
+    for (const c of this.charts) {
+      this.lastRow = Math.max(this.lastRow, this.rows.at(this.rows.start(c.row) + c.dy + c.h) + 5);
+      this.lastColumn = Math.max(this.lastColumn, this.columns.at(this.columns.start(c.column) + c.dx + c.w) + 2);
+    }
     this.resizeSpacer();
     this.draw();
+  }
+
+  /** Graphique choisi. */
+  get chart() {
+    return this.charts.find((c) => c.index === this.chosen) ?? null;
+  }
+
+  set chart(chart: ShownChart | null) {
+    this.chosen = chart?.index ?? null;
+    this.draw();
+  }
+
+  /** Choisit le dernier graphique ajouté et le montre. */
+  showLastChart() {
+    const chart = this.charts.reduce<ShownChart | null>((a, b) => (a && a.id > b.id ? a : b), null);
+    if (!chart) return;
+    const { x, y, w, h } = this.chartBox(chart);
+    const s = this.scroller;
+    const right = x + w + 10 - s.clientWidth / this.zoom;
+    const bottom = y + h + 10 - s.clientHeight / this.zoom;
+    if (right > 0) s.scrollLeft += Math.min(right, x - this.headerW - this.frozenW) * this.zoom;
+    if (bottom > 0) s.scrollTop += Math.min(bottom, y - HEADER_H - this.frozenH) * this.zoom;
+    this.chart = chart;
   }
 
   private resizeSpacer() {
@@ -292,6 +335,8 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
       if (top + this.rows.sizeOf(row) - py < near) return { kind: "rowEdge", index: row, ...at };
       return { kind: "row", ...at };
     }
+    const chart = this.chartAt(px, py);
+    if (chart) return { ...chart, ...at };
     const s = this.rect(this.selection);
     if (Math.abs(px - s.x - s.w) < 6 / this.zoom && Math.abs(py - s.y - s.h) < 6 / this.zoom) {
       return { kind: "handle", ...at };
@@ -300,6 +345,28 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
     if (edge - px < ARROW && this.hasFilter(row, column)) return { kind: "filter", ...at };
     if (edge - px < ARROW && this.hasArrow(row, column)) return { kind: "list", ...at };
     return { kind: "cell", ...at };
+  }
+
+  /** Partie de la grille où un graphique se voit : une ancre dans les volets
+      figés ne défile pas. */
+  private chartClip(chart: ShownChart) {
+    return {
+      left: this.headerW + (chart.column > this.frozenColumns ? this.frozenW : 0),
+      top: HEADER_H + (chart.row > this.frozenRows ? this.frozenH : 0),
+    };
+  }
+
+  private chartAt(px: number, py: number) {
+    // Le dernier dessiné est au-dessus.
+    for (const chart of [...this.charts].reverse()) {
+      const { x, y, w, h } = this.chartBox(chart);
+      const clip = this.chartClip(chart);
+      const near = chart.index === this.chosen ? 6 / this.zoom : 0;
+      if (px < Math.max(clip.left, x - near) || py < Math.max(clip.top, y - near) || px > x + w + near || py > y + h + near) continue;
+      const side = (p: number, size: number) => (!near ? 0 : p < near ? -1 : p > size - near ? 1 : 0);
+      return { kind: "chart" as const, index: chart.index, across: side(px - x, w), down: side(py - y, h) };
+    }
+    return null;
   }
 
   // --- Sélection --------------------------------------------------------------------
@@ -341,6 +408,7 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
     const r = m?.row ?? row;
     const c = m?.column ?? column;
     const all = this.withMerged(range ?? { r1: r, c1: c, r2: r, c2: c });
+    this.chosen = null;
     this.book.setSelectedCell(r, c);
     this.book.setSelectedRange(all.r1, all.c1, all.r2, all.c2);
     if (reveal) this.reveal(r, c);
@@ -470,16 +538,26 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
     };
     s.addEventListener("mousemove", (e) => {
       if (e.buttons) return;
-      const { kind } = this.hit(e.clientX, e.clientY);
+      const hit = this.hit(e.clientX, e.clientY);
+      const { kind } = hit;
+      if (hit.kind === "chart") {
+        const { across, down } = hit;
+        s.style.cursor = across && down ? (across === down ? "nwse-resize" : "nesw-resize") : across ? "ew-resize" : down ? "ns-resize" : "default";
+        this.events.onHover(this.zoneAt(hit.index, e), e);
+        return;
+      }
+      this.events.onHover(null, e);
       s.style.cursor =
         kind === "columnEdge" ? "col-resize" : kind === "rowEdge" ? "row-resize" : kind === "handle" ? "crosshair" : kind === "list" || kind === "filter" ? "pointer" : "cell";
     });
+    s.addEventListener("mouseleave", (e) => this.events.onHover(null, e));
     s.addEventListener("mousedown", (e) => {
       if (e.button !== 0 || inScrollbar(e)) return;
       // Garde le clavier dans l'éditeur.
       e.preventDefault();
       const hit = this.hit(e.clientX, e.clientY);
-      if (hit.kind === "columnEdge" || hit.kind === "rowEdge") this.dragEdge(e, hit.kind, hit.index);
+      if (hit.kind === "chart") this.dragChart(e, hit);
+      else if (hit.kind === "columnEdge" || hit.kind === "rowEdge") this.dragEdge(e, hit.kind, hit.index);
       else if (hit.kind === "handle") this.dragFill();
       else if (hit.kind === "list" && !e.shiftKey && !this.events.onPoint(this.rangeOf(hit), true)) {
         const { row, column } = this.cursor;
@@ -494,7 +572,8 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
     s.addEventListener("dblclick", (e) => {
       if (inScrollbar(e)) return;
       const hit = this.hit(e.clientX, e.clientY);
-      if (hit.kind === "columnEdge") this.fitColumns(hit.index);
+      if (hit.kind === "chart") this.events.onChart();
+      else if (hit.kind === "columnEdge") this.fitColumns(hit.index);
       else if (hit.kind === "rowEdge") this.fitRows(hit.index);
       else if (hit.kind === "cell") this.events.onEdit();
     });
@@ -502,6 +581,12 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
       if (inScrollbar(e)) return;
       e.preventDefault();
       const hit = this.hit(e.clientX, e.clientY);
+      if (hit.kind === "chart") {
+        this.chosen = hit.index;
+        this.draw();
+        this.events.onMenu(e, hit);
+        return;
+      }
       const r = this.selection;
       const inside =
         hit.kind === "column"
@@ -512,6 +597,49 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
       if (!inside) this.selectHit(hit, false);
       this.events.onMenu(e, hit);
     });
+  }
+
+  private zoneAt(index: number, e: MouseEvent): ChartZone | null {
+    const box = this.scroller.getBoundingClientRect();
+    const px = (e.clientX - box.left) / this.zoom;
+    const py = (e.clientY - box.top) / this.zoom;
+    return this.zones.get(index)?.find((z) => px >= z.x && px <= z.x + z.w && py >= z.y && py <= z.y + z.h) ?? null;
+  }
+
+  /** Déplace le graphique, ou le redimensionne par un bord. */
+  private dragChart(event: MouseEvent, { index, across, down }: Extract<Hit, { kind: "chart" }>) {
+    this.chosen = index;
+    this.draw();
+    this.events.onHover(null, event);
+    const chart = this.chart;
+    if (!chart) return;
+    // Position dans la feuille, sans le défilement.
+    const start = { x: this.columns.start(chart.column) + chart.dx, y: this.rows.start(chart.row) + chart.dy, w: chart.w, h: chart.h };
+    const scroll = [this.scrollX, this.scrollY];
+    let next = start;
+    this.drag(
+      (_, e) => {
+        const dx = (e.clientX - event.clientX) / this.zoom + (chart.column > this.frozenColumns ? this.scrollX - scroll[0] : 0);
+        const dy = (e.clientY - event.clientY) / this.zoom + (chart.row > this.frozenRows ? this.scrollY - scroll[1] : 0);
+        if (!this.moving && Math.abs(dx) + Math.abs(dy) < 3) return;
+        const w = Math.max(160, start.w + across * dx);
+        const h = Math.max(110, start.h + down * dy);
+        next = across || down
+          ? { w, h, x: across < 0 ? Math.max(0, start.x + start.w - w) : start.x, y: down < 0 ? Math.max(0, start.y + start.h - h) : start.y }
+          : { w, h, x: Math.max(0, start.x + dx), y: Math.max(0, start.y + dy) };
+        const now = this.chartBox(chart);
+        this.moving = { ...next, x: now.x + next.x - start.x, y: now.y + next.y - start.y };
+        this.draw();
+      },
+      () => {
+        if (!this.moving) return;
+        this.moving = null;
+        const column = this.columns.at(next.x);
+        const row = this.rows.at(next.y);
+        const place = { row, column, dx: next.x - this.columns.start(column), dy: next.y - this.rows.start(row), w: next.w, h: next.h };
+        this.change(() => placeChart(this.book, this.sheet, chart, place));
+      },
+    );
   }
 
   /** Suit la souris jusqu'au relâchement, et fait défiler au bord. */
@@ -793,11 +921,45 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
     ctx.fillStyle = "#9aa3ad";
     if (fr) ctx.fillRect(0, fy - 1, W, 1.5);
     if (fc) ctx.fillRect(fx - 1, 0, 1.5, H);
+    this.paintCharts(W, H);
     this.paintHeaders(main, fx, fy, W, H);
     if (this.guide) {
       ctx.fillStyle = this.colors.accent;
       if (this.guide.axis === "column") ctx.fillRect(this.guide.position - 1, 0, 2, H);
       else ctx.fillRect(0, this.guide.position - 1, W, 2);
+    }
+  }
+
+  private paintCharts(W: number, H: number) {
+    const { ctx } = this;
+    this.zones.clear();
+    for (const chart of this.charts) {
+      const chosen = chart.index === this.chosen;
+      const box = (chosen && this.moving) || this.chartBox(chart);
+      const { left, top } = this.chartClip(chart);
+      if (box.x > W || box.y > H || box.x + box.w < left || box.y + box.h < top) continue;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(left, top, W - left, H - top);
+      ctx.clip();
+      this.zones.set(chart.index, this.paintChart(chart, box));
+      if (chosen) {
+        ctx.strokeStyle = this.colors.accent;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(box.x, box.y, box.w, box.h);
+        for (const fx of [0, 0.5, 1]) {
+          for (const fy of [0, 0.5, 1]) {
+            if (fx === 0.5 && fy === 0.5) continue;
+            const x = box.x + fx * box.w;
+            const y = box.y + fy * box.h;
+            ctx.fillStyle = this.colors.page;
+            ctx.fillRect(x - 5, y - 5, 10, 10);
+            ctx.fillStyle = this.colors.accent;
+            ctx.fillRect(x - 3.5, y - 3.5, 7, 7);
+          }
+        }
+      }
+      ctx.restore();
     }
   }
 

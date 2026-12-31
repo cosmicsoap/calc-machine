@@ -2,7 +2,9 @@
 // d'un PDF (impression.ts).
 
 import { CELL_NUMBER, CELL_TEXT, fontName, type CellStyle, type MergedCell, type Range, type Workbook } from "../moteur";
+import { chartData, readCharts, type Chart, type ChartData } from "../graphiques";
 import type { Axis } from "./axe";
+import { drawChart, type ChartZone } from "./trace-graphique";
 
 export const PADDING = 5;
 /** Un point (Excel) vaut 4/3 de pixel. */
@@ -58,12 +60,17 @@ export interface Box {
   bottom: number;
 }
 
+export interface ShownChart extends Chart {
+  values: ChartData;
+}
+
 export abstract class Painter<P extends Pen = Pen> {
   protected ctx!: P;
   protected book!: Workbook;
   protected rows!: Axis;
   protected columns!: Axis;
   protected merged: MergedCell[] = [];
+  protected charts: ShownChart[] = [];
   protected colors: Colors = LIGHT;
 
   abstract get sheet(): number;
@@ -173,6 +180,26 @@ export abstract class Painter<P extends Pen = Pen> {
       if (cell?.text) this.paintText(cell.text, style, cell.cell_type, cell.color, x, y, w, h);
       this.paintBorder(style.border, x, y, w, h);
     }
+  }
+
+  protected loadCharts() {
+    this.charts = readCharts(this.book, this.sheet).map((chart) => ({ ...chart, values: chartData(this.book, chart) }));
+  }
+
+  protected chartBox(chart: Chart) {
+    return { x: this.x(chart.column) + chart.dx, y: this.y(chart.row) + chart.dy, w: chart.w, h: chart.h };
+  }
+
+  /** Dessine un graphique et son cadre. Renvoie ses zones à survoler. */
+  protected paintChart(chart: ShownChart, { x, y, w, h }: { x: number; y: number; w: number; h: number }): ChartZone[] {
+    const { ctx } = this;
+    const zones = drawChart(ctx, { type: chart.type, title: chart.title, data: chart.values }, x, y, w, h);
+    ctx.fillStyle = this.colors.line;
+    ctx.fillRect(x, y, w, 1);
+    ctx.fillRect(x, y + h - 1, w, 1);
+    ctx.fillRect(x, y, 1, h);
+    ctx.fillRect(x + w - 1, y, 1, h);
+    return zones;
   }
 
   protected color(color: CellStyle["font"]["color"]) {

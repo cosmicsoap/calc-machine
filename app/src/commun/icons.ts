@@ -60,6 +60,7 @@ export const ICONS: Record<string, string> = {
   merge: svg('<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M6.5 12h4M13.5 12h4M8.8 10l2 2-2 2M15.2 10l-2 2 2 2"/>'),
   wrap: svg('<path d="M4 6h16M4 12h13a3 3 0 0 1 0 6h-4M4 18h4"/><path d="m15 15.5-2.5 2.5 2.5 2.5"/>'),
   filter: svg('<path d="M4 5.5h16l-6.2 7.3V19l-3.6-2v-4.2z"/>'),
+  chart: svg('<path d="M4 4v16h16"/><path d="M8.5 16.5v-5M12.5 16.5v-9M16.5 16.5v-3.5"/>'),
   sum: svg('<path d="M17.5 7.5V5h-11l6 7-6 7h11v-2.5"/>'),
   // Logo provisoire : la touche de Typing Machine avec le signe égal.
   doc: '<svg class="doc-icon" viewBox="0 0 1024 1024" aria-hidden="true"><rect x="8" y="8" width="1008" height="1008" rx="190" fill="#D2D7DC" stroke="#A6AEB7" stroke-width="16"/><rect x="104" y="56" width="816" height="790" rx="140" fill="#F8F9FA"/><rect x="322" y="318" width="380" height="76" rx="30" fill="#2B2E33"/><rect x="322" y="474" width="380" height="76" rx="30" fill="#2B2E33"/><rect x="437" y="672" width="150" height="30" rx="15" fill="#B9BDC2"/></svg>',

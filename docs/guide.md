@@ -94,6 +94,23 @@ Pour en créer une, sélectionnez les cellules puis **Données > Liste déroulan
 
 La même fenêtre sert à modifier ou à retirer la liste. Copier une cellule ne copie pas encore sa liste.
 
+## Graphiques
+
+Placez-vous dans un tableau, ou sélectionnez-en une partie, puis **Insertion > Graphique…** ou le bouton de la barre d'outils. Un aperçu montre le résultat pendant le réglage.
+
+- **Données** : la plage à dessiner. Séparez plusieurs plages par un point-virgule, comme `A1:A10;C1:C10`.
+- **Titres en première ligne** et **Noms en première colonne** : ces cellules servent de légende et d'étiquettes au lieu d'être dessinées.
+- **Une série par ligne** : pour un tableau où chaque ligne est une courbe ou une couleur.
+- Un nuage de points prend la première colonne comme position horizontale.
+
+Le graphique se redessine quand les données changent, et leur plage s'agrandit si vous insérez une ligne au milieu. Survolez-le pour lire les valeurs.
+
+- **Déplacer** : glissez-le. **Agrandir** : tirez un bord ou un coin.
+- **Modifier** : double-clic.
+- **Supprimer** : un clic pour le choisir, puis Suppr.
+
+Un graphique montre 8 séries au plus. Dans un secteur ou un anneau, les plus petites parts au-delà de 8 sont réunies dans « Autres ».
+
 ## Mise en forme
 
 - La barre d'outils donne le gras (⌘B), l'italique (⌘I), le souligné (⌘U), la police, la taille, les couleurs, les bordures, la fusion de cellules, l'alignement et le retour à la ligne.
@@ -125,7 +142,8 @@ Les copies sont de vrais fichiers .calc, rangés dans **Documents/Calc machine/S
 
 - Les valeurs, les formules, la mise en forme, les volets figés, les filtres et les listes déroulantes sont repris.
 - La police la plus utilisée du fichier est remplacée par Lexend ; les autres restent.
-- Les graphiques, les images, les commentaires, les tableaux croisés et les macros ne sont pas repris. Si le fichier en contient, Calc machine vous le dit à l'ouverture.
+- Les graphiques à un seul type (colonnes, barres, courbes, aires, secteurs, anneau, points) sont repris avec les couleurs de Calc machine, et gardés à l'export. Les autres, comme les graphiques combinés, ne le sont pas.
+- Les images, les commentaires, les tableaux croisés et les macros ne sont pas repris. Si le fichier en contient, Calc machine vous le dit à l'ouverture.
 
 **Fichier > Exporter en Excel** crée un nouveau fichier .xlsx.
 

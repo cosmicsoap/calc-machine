@@ -710,6 +710,82 @@ await test("aide : guide dans son onglet, raccourcis, à propos", async (page, {
   assert.match(link.searchParams.get("body"), /linux \(x86_64\)/);
 });
 
+await test("graphiques : création, déplacement, modification, annulation", async (page, { k, go, content }) => {
+  await page.evaluate(() => navigator.clipboard.writeText("Mois\tVentes\tCoûts\nJanvier\t1200\t800\nFévrier\t1500\t=B3*0,6\nMars\t900\t950"));
+  await go("A1");
+  await k.press("Control+v");
+  await page.waitForTimeout(100);
+  await go("B2");
+  await page.click('[data-action="chart"]');
+  await page.waitForSelector("#message[open] .chart-preview");
+  assert.equal(await page.inputValue("#chart-data"), "A1:C4");
+  assert.ok((await page.isChecked("#chart-header")) && (await page.isChecked("#chart-labels")));
+  await page.selectOption("#chart-type", "courbes");
+  await page.fill("#chart-title", 'Le "trimestre"');
+  await page.click("#message button.primary");
+  await page.waitForTimeout(100);
+  // Posé à droite du tableau, à 24 px du bord de la colonne D.
+  const grid = await page.locator("#grid").boundingBox();
+  const [x, y] = [grid.x + 46 + 3 * 90 + 24, grid.y + 24];
+  const cursor = async (px, py) => {
+    await page.mouse.move(px, py);
+    return page.evaluate(() => document.querySelector("#grid").style.cursor);
+  };
+  const tip = async (px, py) => {
+    await page.mouse.move(px + 3, py);
+    await page.mouse.move(px, py);
+    return page.evaluate(() => (document.querySelector("#chart-tip").hidden ? "" : document.querySelector("#chart-tip").textContent));
+  };
+  assert.match(await tip(x + 250, y + 150), /Février.*Ventes1500.*Coûts900/);
+  assert.equal(await cursor(x + 480, y + 300), "nwse-resize");
+  // Déplacement, puis agrandissement par le coin.
+  const drag = async (px, py, dx, dy) => {
+    await page.mouse.move(px, py);
+    await page.mouse.down();
+    await page.mouse.move(px + dx / 2, py + dy / 2);
+    await page.mouse.move(px + dx, py + dy);
+    await page.mouse.up();
+  };
+  await drag(x + 60, y + 60, 40, 90);
+  assert.equal(await cursor(x + 520, y + 390), "nwse-resize");
+  assert.equal(await cursor(x + 40, y + 390), "nesw-resize");
+  await drag(x + 520, y + 390, -100, 50);
+  assert.equal(await cursor(x + 420, y + 440), "nwse-resize");
+  // Une ligne insérée au milieu agrandit les données. Le double-clic modifie sur place.
+  await k.press("Escape");
+  await go("A3");
+  await page.mouse.click(grid.x + 20, grid.y + 24 + 62, { button: "right" });
+  await page.locator(".menu-item:visible", { hasText: "Insérer une ligne au-dessus" }).click();
+  await page.mouse.dblclick(x + 120, y + 180);
+  await page.waitForSelector("#message[open] .chart-preview");
+  assert.equal(await page.inputValue("#chart-data"), "A1:C5");
+  assert.equal(await page.inputValue("#chart-title"), 'Le "trimestre"');
+  await page.selectOption("#chart-type", "secteurs");
+  await page.fill("#chart-data", "n'importe quoi");
+  await page.click("#message button.primary");
+  await page.waitForFunction(() => /introuvables/.test(document.querySelector("#message-title").textContent));
+  await page.click("#message button.primary");
+  await page.waitForSelector("#message[open] .chart-preview");
+  await page.fill("#chart-data", "A1:B5");
+  await page.click("#message button.primary");
+  await page.waitForTimeout(100);
+  // Suppr efface le graphique, pas la cellule ; il revient d'un seul retour en arrière.
+  const inside = [x + 130, y + 90 + 25 + 160];
+  assert.match(await tip(...inside), /Ventes.*42 %/);
+  await k.press("Delete");
+  assert.equal(await tip(...inside), "");
+  await k.press("Control+z");
+  assert.match(await tip(...inside), /42 %/);
+  await k.press("Control+z");
+  await page.mouse.dblclick(...inside);
+  await page.waitForSelector("#message[open] .chart-preview");
+  assert.equal(await page.inputValue("#chart-type"), "courbes");
+  await page.locator("#message button", { hasText: "Supprimer" }).click();
+  await page.waitForTimeout(50);
+  assert.equal(await tip(...inside), "");
+  assert.equal(await content("A4"), "Février");
+});
+
 await test("premier lancement, puis nouveautés après une mise à jour", async (page) => {
   const start = async (version) => {
     await page.addInitScript((v) => (window.__version = v), version);

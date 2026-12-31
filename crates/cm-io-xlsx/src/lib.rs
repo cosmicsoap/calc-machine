@@ -4,6 +4,7 @@
 //! la même que celle de l'interface. Un fichier ouvert n'est jamais réécrit :
 //! l'application travaille sur une copie au format .calc.
 
+mod graphiques;
 mod listes;
 
 use std::collections::HashMap;
@@ -35,9 +36,10 @@ pub struct Import {
 
 /// Lit un classeur Excel. `nom` : nom donné au classeur.
 pub fn importer(contenu: &[u8], nom: &str, fuseau: &str) -> Result<Import, Erreur> {
-    let mut pertes = pertes(contenu)?;
     let mut modele = load_from_xlsx_bytes(contenu, nom, "fr", fuseau, "fr")
         .map_err(|e| Erreur::Lecture(e.to_string()))?;
+    let graphiques = graphiques::reprendre(contenu, &mut modele)?;
+    let mut pertes = pertes(contenu, graphiques)?;
     pertes.extend(listes::reprendre(contenu, &mut modele)?);
     mettre_la_police(&mut modele);
     modele.evaluate();
@@ -80,6 +82,7 @@ fn mettre_la_police(modele: &mut Model) {
 /// Convertit un classeur du moteur en fichier Excel.
 pub fn exporter(octets: &[u8]) -> Result<Vec<u8>, Erreur> {
     let mut modele = Model::from_bytes(octets, "fr").map_err(Erreur::Ecriture)?;
+    let graphiques = graphiques::extraire(&mut modele);
     let validations = listes::extraire(&mut modele)?;
     for p in &mut modele.workbook.styles.fonts {
         if p.name == POLICE_MOTEUR {
@@ -90,12 +93,13 @@ pub fn exporter(octets: &[u8]) -> Result<Vec<u8>, Erreur> {
     let excel = save_xlsx_to_writer(&modele, Cursor::new(Vec::new()))
         .map(Cursor::into_inner)
         .map_err(|e| Erreur::Ecriture(e.to_string()))?;
-    listes::ecrire(excel, &validations)
+    let excel = listes::ecrire(excel, &validations)?;
+    graphiques::ecrire(excel, &modele, &graphiques)
 }
 
-/// Éléments d'un fichier Excel que le moteur ne reprend pas, hors listes
-/// déroulantes et règles de saisie.
-fn pertes(contenu: &[u8]) -> Result<Vec<String>, Erreur> {
+/// Éléments d'un fichier Excel que l'application ne reprend pas, hors listes
+/// déroulantes et règles de saisie. `repris` : nombre de graphiques repris.
+fn pertes(contenu: &[u8], repris: usize) -> Result<Vec<String>, Erreur> {
     let mut archive = zip::ZipArchive::new(Cursor::new(contenu))
         .map_err(|e| Erreur::Lecture(e.to_string()))?;
     let noms: Vec<String> = archive.file_names().map(str::to_string).collect();
@@ -117,7 +121,11 @@ fn pertes(contenu: &[u8]) -> Result<Vec<String>, Erreur> {
                 .is_some_and(|r| r.ends_with(".xml"))
         })
         .count();
-    ajouter(graphiques, "graphique", "graphiques");
+    ajouter(
+        graphiques.saturating_sub(repris),
+        "graphique d'un type que l'application ne sait pas dessiner",
+        "graphiques d'un type que l'application ne sait pas dessiner",
+    );
     ajouter(compter("xl/media/"), "image", "images");
     ajouter(
         compter("xl/pivotTables/"),

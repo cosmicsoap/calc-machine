@@ -3,6 +3,7 @@
 // lignes insérées et l'annulation. Format décrit dans
 // crates/cm-io-xlsx/src/listes.rs, qui les lit et les écrit dans les .xlsx.
 
+import { readCharts } from "./graphiques";
 import { LAST_ROW, parseRange, rangeName, type Range, type Workbook } from "./moteur";
 
 export interface List {
@@ -156,10 +157,12 @@ export function setList(book: Workbook, sheet: number, range: Range, source: Sou
 }
 
 /** À appeler avant de supprimer des lignes ou des colonnes : le moteur laisserait
-    sur les cellules voisines une liste dont toutes les cellules disparaissent. */
+    sur les cellules voisines une liste, ou les données d'un graphique, dont toutes les cellules
+    disparaissent. */
 export function forgetDeleted(book: Workbook, sheet: number, deleted: Range) {
   const inside = readLists(book, sheet).filter((l) => l.ranges.every((r) => !subtract(r, deleted).length));
-  for (const list of inside.sort((a, b) => b.index - a.index)) book.deleteConditionalFormatting(sheet, list.index);
+  const charts = readCharts(book, sheet).filter((c) => c.data?.sheet === sheet && c.data.ranges.every((r) => !subtract(r, deleted).length));
+  for (const { index } of [...inside, ...charts].sort((a, b) => b.index - a.index)) book.deleteConditionalFormatting(sheet, index);
 }
 
 /** Lit « A2:A9 », « Listes!A2:A9 » ou « 'Mes listes'!A:A ». */

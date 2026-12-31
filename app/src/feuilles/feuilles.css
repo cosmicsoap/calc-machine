@@ -740,3 +740,88 @@ body.guide-on #sheet-list,
 .pdf-form select {
   width: 100%;
 }
+
+/* --- Graphiques --- */
+
+#message-body > .chart-form {
+  width: 440px;
+  max-width: none;
+}
+
+.chart-options {
+  display: flex;
+  gap: 16px;
+}
+
+.chart-options label {
+  flex: 1;
+  min-width: 0;
+}
+
+.chart-form select {
+  width: 100%;
+}
+
+.chart-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+
+.chart-preview {
+  width: 440px;
+  height: 230px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+html[data-theme="dark"] .chart-preview {
+  filter: invert(1) hue-rotate(180deg) brightness(0.9);
+}
+
+.list-form input[aria-invalid="true"] {
+  border-color: #c0392b;
+}
+
+.chart-tip {
+  position: absolute;
+  z-index: 5;
+  max-width: 280px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--page);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.6;
+  pointer-events: none;
+}
+
+.chart-tip[hidden] {
+  display: none;
+}
+
+.chart-tip strong {
+  display: block;
+  font-weight: 500;
+}
+
+.chart-tip div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chart-tip i {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+}
+
+.chart-tip b {
+  margin-left: auto;
+  padding-left: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}

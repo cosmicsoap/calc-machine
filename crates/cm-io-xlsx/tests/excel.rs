@@ -9,9 +9,10 @@ const COMPLET: &[u8] = include_bytes!("fichiers/complet.xlsx");
 fn annonce_les_pertes() {
     let import = cm_io_xlsx::importer(COMPLET, "complet", "UTC").unwrap();
     let liste = import.pertes.join(" ; ");
-    for attendu in ["1 graphique", "commentaires", "1 tableau structuré"] {
+    for attendu in ["commentaires", "1 tableau structuré"] {
         assert!(liste.contains(attendu), "{attendu} absent de : {liste}");
     }
+    assert!(!liste.contains("graphique"), "{liste}");
 }
 
 #[test]
@@ -144,5 +145,48 @@ fn reprend_les_filtres() {
         assert!(m.is_row_hidden(0, 3).unwrap());
         assert!(m.get_auto_filter(1).unwrap().unwrap().columns.is_empty());
         assert!(m.is_row_hidden(1, 3).unwrap());
+    }
+}
+
+const GRAPHIQUES: &[u8] = include_bytes!("fichiers/graphiques.xlsx");
+
+/// Six graphiques simples sont repris ; un radar et un graphique à deux types,
+/// non. Un aller-retour ne change rien.
+#[test]
+fn reprend_et_exporte_les_graphiques() {
+    let import = cm_io_xlsx::importer(GRAPHIQUES, "g", "UTC").unwrap();
+    assert!(
+        import.pertes.join(";").contains("2 graphiques"),
+        "{:?}",
+        import.pertes
+    );
+    let donnees: Vec<String> = regles(&import.octets, 0)
+        .into_iter()
+        .map(|(plage, _)| plage)
+        .collect();
+    for attendu in ["A1:C5", "A1:A5 D1:D5", "A1:B5 D1:D5", "A1:D3", "A1:B5", "B1:C5"] {
+        assert!(donnees.iter().any(|p| p == attendu), "{attendu} : {donnees:?}");
+    }
+    let graphiques = regles(&import.octets, 1);
+    let contient = |t: &str| graphiques.iter().any(|(_, f)| f.replace(';', ",").contains(t));
+    for attendu in [
+        ",3,\"colonnes\",\"Ventes & <coûts>\"",
+        ",3,\"barres\",\"\"",
+        ",3,\"empilees\",\"Empilé \"\"x\"\"\"",
+        ",7,\"courbes\",\"Par ligne\"",
+        ",3,\"secteurs\",\"Parts\"",
+        ",3,\"points\",\"\"",
+    ] {
+        assert!(contient(attendu), "{attendu} : {graphiques:?}");
+    }
+
+    let excel = cm_io_xlsx::exporter(&import.octets).unwrap();
+    if let Ok(chemin) = std::env::var("CM_EXPORT") {
+        std::fs::write(chemin, &excel).unwrap();
+    }
+    let relu = cm_io_xlsx::importer(&excel, "relu", "UTC").unwrap();
+    assert!(relu.pertes.is_empty(), "{:?}", relu.pertes);
+    for feuille in [0, 1] {
+        assert_eq!(regles(&relu.octets, feuille), regles(&import.octets, feuille));
     }
 }

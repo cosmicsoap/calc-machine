@@ -11,6 +11,7 @@ import { isMac, localizeShortcutTitles } from "./commun/platform";
 import { THEME_LABELS, initTheme, keepPageLight, setKeepPageLight, setTheme, themeChoice } from "./commun/theme";
 import { checkForUpdates } from "./commun/updates";
 import * as docs from "./documents";
+import { askChart } from "./feuilles/graphique";
 import { FindBar } from "./feuilles/chercher";
 import { askBackup } from "./feuilles/copies";
 import { askCsvExport, askCsvOptions } from "./feuilles/csv";
@@ -19,8 +20,10 @@ import { Grid, type Hit } from "./feuilles/grille";
 import { layOut } from "./feuilles/impression";
 import { SheetPanel } from "./feuilles/panneau";
 import { askPdfOptions } from "./feuilles/pdf";
+import type { ChartZone } from "./feuilles/trace-graphique";
 import { Editor } from "./feuilles/saisie";
 import * as files from "./fichiers";
+import { addChart, deleteChart, type ChartSettings } from "./graphiques";
 import { group, step } from "./groupe";
 import { choices, forgetDeleted, parseSource, removeLists, setList, sourceName, sourceOf, type Source } from "./listes";
 import {
@@ -68,6 +71,8 @@ const grid: Grid = new Grid($("grid"), {
   onList: () => editor.toggleList(),
   onFilter: (column) => openFilter(column),
   onMenu: (event, hit) => gridMenu(event, hit),
+  onChart: () => void editChart(),
+  onHover: showChartTip,
   onPoint: (range, done) => editor.point(range, done),
   onScroll: () => editor.place(),
   onError: showError,
@@ -696,6 +701,81 @@ async function editList() {
   grid.change(() => setList(book(), sheet, selection, source, strict.checked));
 }
 
+// --- Graphiques -----------------------------------------------------------------------------------
+
+/** Bulle des valeurs survolées. */
+function showChartTip(zone: ChartZone | null, event: MouseEvent) {
+  const tip = $("chart-tip");
+  tip.hidden = !zone;
+  if (!zone) return;
+  const head = Object.assign(document.createElement("strong"), { textContent: zone.title });
+  const lines = zone.lines.map(({ color, name, text }) => {
+    const line = document.createElement("div");
+    const key = document.createElement("i");
+    key.style.background = color;
+    line.append(key, Object.assign(document.createElement("span"), { textContent: name }), Object.assign(document.createElement("b"), { textContent: text }));
+    return line;
+  });
+  tip.replaceChildren(head, ...lines);
+  const frame = tip.parentElement!.getBoundingClientRect();
+  const x = event.clientX - frame.left + 14;
+  const y = event.clientY - frame.top + 14;
+  tip.style.left = `${x + tip.offsetWidth > frame.width - 8 ? x - tip.offsetWidth - 24 : x}px`;
+  tip.style.top = `${Math.max(4, Math.min(y, frame.height - tip.offsetHeight - 8))}px`;
+}
+
+async function newChart() {
+  if (!editor.commit()) return;
+  const { sheet } = grid;
+  const range = tableRange(book(), sheet, grid.selection, grid.cursor);
+  const labels = range.c2 > range.c1;
+  const settings: ChartSettings = { type: "colonnes", title: "", data: { sheet, ranges: [range] }, header: range.r2 > range.r1 && guessHeader(book(), sheet, range), labels, byRow: false };
+  const chosen = await askChart(ask, book(), sheet, settings, false);
+  if (!chosen || chosen === "delete") return;
+  // À droite du tableau, en laissant une colonne.
+  const { r1, c2 } = range;
+  const place = { row: Math.max(1, r1), column: Math.min(LAST_COLUMN - 10, c2 + 1), dx: 24, dy: 0, w: 480, h: 300 };
+  grid.change(() => group(book(), () => addChart(book(), sheet, { ...place, ...chosen })));
+  grid.showLastChart();
+}
+
+async function editChart() {
+  const { chart, sheet } = grid;
+  if (!chart || !editor.commit()) return;
+  const data = chart.data ?? { sheet, ranges: [grid.selection] };
+  const chosen = await askChart(ask, book(), sheet, { ...chart, data }, true);
+  if (!chosen) return;
+  if (chosen === "delete") return removeChart(chart);
+  grid.change(() =>
+    group(book(), () => {
+      deleteChart(book(), sheet, chart);
+      addChart(book(), sheet, { ...chart, ...chosen });
+    }),
+  );
+  grid.showLastChart();
+}
+
+function removeChart(chart = grid.chart) {
+  if (!chart) return;
+  grid.chart = null;
+  grid.change(() => group(book(), () => deleteChart(book(), grid.sheet, chart)));
+}
+
+// Graphique choisi : le clavier s'adresse à lui, avant la cellule active.
+document.addEventListener(
+  "keydown",
+  (e) => {
+    if (!grid.chart || editor.editing || document.activeElement !== editor.cell || document.querySelector("dialog[open]")) return;
+    if (e.key === "Delete" || e.key === "Backspace") removeChart();
+    else if (e.key === "Enter") void editChart();
+    else if (e.key === "Escape") grid.chart = null;
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  },
+  true,
+);
+
 // --- Tri et filtre --------------------------------------------------------------------------------
 
 /** Plage à trier : celle du filtre si la cellule active y est, sinon la
@@ -921,7 +1001,7 @@ const clipboardItems = (): MenuItem[] => [
 
 function gridMenu(event: MouseEvent, hit: Hit) {
   if (!editor.commit()) return;
-  const items: MenuItem[] = [...clipboardItems(), SEP];
+  const items: MenuItem[] = hit.kind === "chart" ? [] : [...clipboardItems(), SEP];
   if (hit.kind === "row" || hit.kind === "rowEdge") {
     items.push(...rowItems(), SEP);
     items.push({ label: "Masquer", action: () => rowsAction("hide") }, { label: "Afficher les lignes masquées", action: () => rowsAction("show") });
@@ -933,6 +1013,8 @@ function gridMenu(event: MouseEvent, hit: Hit) {
       { label: "Afficher les colonnes masquées", action: () => columnsAction("show") },
       { label: "Ajuster la largeur", action: () => grid.fitColumns() },
     );
+  } else if (hit.kind === "chart") {
+    items.push({ label: "Modifier le graphique…", action: () => void editChart() }, { label: "Supprimer le graphique", shortcut: "⌫", action: () => removeChart() });
   } else items.push(...rowItems(), SEP, ...columnItems(), SEP, { label: "Effacer le contenu", shortcut: "⌫", action: () => editor.clear() });
   // Point d'ancrage à l'endroit du clic.
   const anchor = document.createElement("span");
@@ -1032,6 +1114,7 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       ...columnItems().slice(0, 2),
       SEP,
       { label: "Feuille", action: () => panel.add() },
+      { label: "Graphique…", action: () => void newChart() },
       { label: "Somme", action: sum },
       { label: "Liste déroulante…", action: () => void editList() },
     ],
@@ -1149,6 +1232,7 @@ const ACTIONS: Record<string, (button: HTMLElement) => void> = {
   wrap,
   sum,
   filter: toggleFilter,
+  chart: () => void newChart(),
   find: () => (finder.shown ? finder.close() : finder.open()),
   clearFormat,
 };

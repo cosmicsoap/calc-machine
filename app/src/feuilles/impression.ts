@@ -44,6 +44,7 @@ class SheetPrinter extends Painter<Tracer> {
     this.columns = new Axis(book.getColumnSizes(sheet), LAST_COLUMN);
     this.merged = book.getMergedCells(sheet);
     this.frozenRows = book.getFrozenRowsCount(sheet);
+    this.loadCharts();
   }
 
   protected x(column: number) {
@@ -93,6 +94,12 @@ class SheetPrinter extends Painter<Tracer> {
         c2 = Math.max(c2, column);
       });
     }
+    for (const chart of this.charts) {
+      r1 = Math.min(r1, chart.row);
+      c1 = Math.min(c1, chart.column);
+      r2 = Math.max(r2, this.rows.at(this.rows.start(chart.row) + chart.dy + chart.h));
+      c2 = Math.max(c2, this.columns.at(this.columns.start(chart.column) + chart.dx + chart.w));
+    }
     if (!r2) return null;
     // Texte qui déborde à droite de la dernière colonne.
     let right = this.columns.start(c2 + 1);
@@ -121,6 +128,14 @@ class SheetPrinter extends Painter<Tracer> {
       // Au moins une ligne par page, même plus haute que la page.
       let to = Math.min(last, Math.max(from, sizes.at(sizes.start(from) + room + 0.01) - 1));
       if (sizes.start(last + 1) - sizes.start(from) <= room + 0.01) to = last;
+      // Un graphique à cheval passe entier au morceau suivant, s'il y tient.
+      const end = sizes.start(to + 1);
+      const split = this.charts.flatMap((chart) => {
+        const [cell, offset, size] = axis === "rows" ? [chart.row, chart.dy, chart.h] : [chart.column, chart.dx, chart.w];
+        const start = sizes.start(cell) + offset;
+        return to < last && cell > from && start < end && start + size > end && offset + size <= room ? [cell] : [];
+      });
+      if (split.length) to = Math.min(...split) - 1;
       parts.push([from, to]);
       from = to + 1;
     }
@@ -136,6 +151,10 @@ class SheetPrinter extends Painter<Tracer> {
     ctx.save();
     // Un trait de plus à droite et en bas pour les bordures.
     this.paintCells(range, { left: left - 1, top: top - 1, right: box.right + 1, bottom: box.bottom + 1 }, { first: 1, last: LAST_COLUMN, gridLines });
+    for (const chart of this.charts) {
+      const at = this.chartBox(chart);
+      if (at.x < box.right && at.x + at.w > left && at.y < box.bottom && at.y + at.h > top) this.paintChart(chart, at);
+    }
     ctx.restore();
     if (!gridLines) return;
     ctx.fillStyle = this.colors.grid;
