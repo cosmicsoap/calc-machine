@@ -45,6 +45,7 @@ const STEPS = [
   ["Cases à cocher", "Offres", "Clique sur une case de la colonne Relancé, puis essaie la barre d'espace.", "Elle se coche et se décoche, et le compte à droite suit."],
   ["Règles de saisie", "Offres", "Écris 15 dans la colonne Intérêt.", "La valeur est refusée : il faut un nombre entre 0 et 10."],
   ["Notes", "Offres", "Survole la case au petit coin orange, puis ajoute une note ailleurs avec Insertion > Note…", "La note s'affiche à côté de la case, et suit sa ligne quand tu tries."],
+  ["Calendrier", "Candidatures", "Clique sur la vue « Calendrier », puis fais glisser une candidature vers un autre jour.", "Elle change de jour, et sa date « Envoyée le » aussi."],
   ["Reprise d'Excel", "Toutes", "Ouvre ton vrai suivi de candidatures avec Fichier > Ouvrir…", "Ses liens, ses couleurs et ses commentaires sont là. Ton fichier d'origine ne change pas."],
   ["Quitter", "Toutes", "⌘Q, puis rouvre l'application.", "Tout est là, même ce que tu venais d'écrire."],
   ["Formules", "Budget", "Change un montant de la colonne B.", "Le total, le reste et les graphiques suivent."],
@@ -219,6 +220,7 @@ group(book, () => {
   view("À relancer", { filters: [{ column: column("Statut"), op: "est", value: "Envoyée" }, { column: column("Relancée"), op: "decoche", value: "" }], sorts: [{ column: column("Envoyée le"), descending: false }] });
   view("Par statut", { group: column("Statut") });
   view("En fiches", {}, "fiches");
+  view("Calendrier", {}, "calendrier");
 });
 
 const report = sheet("Bilan", [150, 130, 40], [["Statut", "Candidatures"], ...STATUS.map((s, i) => [s, `=NB.SI(Candidatures.Statut;A${i + 2})`]), ["Total", "=SOMME(B2:B6)"], ["Salaire moyen", "=MOYENNE(Candidatures.Salaire)"]]);
