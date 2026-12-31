@@ -3,6 +3,10 @@
   const files = (window.__files = new Map());
   const calls = (window.__calls = []);
   let drafts = 0;
+  let callbacks = 0;
+  // Fichier glissé sur la fenêtre.
+  const heard = {};
+  window.__drag = (type, x, y, paths) => heard[`tauri://drag-${type}`]?.({ event: "", id: 0, payload: { paths, position: { x, y } } });
   window.__dialog = null; // réponse de la prochaine boîte ouvrir / enregistrer
   window.__fail = false;
   const answer = (head, bytes) => {
@@ -15,10 +19,17 @@
   };
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
-    transformCallback: () => 0,
+    transformCallback: (run) => {
+      const id = ++callbacks;
+      window[`__callback${id}`] = run;
+      return id;
+    },
     async invoke(command, args, options) {
       calls.push(command);
       switch (command) {
+        case "plugin:event|listen":
+          heard[args.event] = window[`__callback${args.handler}`];
+          return args.handler;
         case "plugin:app|version":
           return window.__version ?? null;
         case "plugin:updater|check":

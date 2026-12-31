@@ -749,3 +749,17 @@ body.table-on .toolbar > :not([data-action="undo"], [data-action="redo"]) {
 .tv-mapping .tv-hint {
   padding: 0 0 0 8px;
 }
+
+/* Case où tombera le fichier que l'on glisse. */
+.drop-mark {
+  position: fixed;
+  z-index: 40;
+  border: 2px solid var(--accent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  pointer-events: none;
+}
+
+.drop-mark[hidden] {
+  display: none;
+}

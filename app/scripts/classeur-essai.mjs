@@ -57,7 +57,7 @@ const STEPS = [
   ["Colonne calculée", "Candidatures", "Clique sur le titre Ville, puis Modifier la colonne…", "La formule [Entreprise].[Ville] se lit dans la fenêtre."],
   ["Feuille et table", "Bilan", "Change un statut dans Candidatures, puis reviens dans Bilan.", "Les nombres et le graphique ont changé."],
   ["Liens vers plusieurs lignes", "Entretiens", "Double-clique dans la colonne Candidatures, puis choisis-en deux.", "Les deux noms s'affichent, et le total des salaires suit."],
-  ["Fichiers joints", "Entretiens", "Double-clique dans la colonne Documents et choisis un PDF.", "Son nom s'affiche. Double-clique encore pour l'ouvrir."],
+  ["Fichiers joints", "Entretiens", "Glisse un PDF sur une ligne, ou double-clique dans la colonne Documents pour le choisir.", "Son nom s'affiche. Double-clique encore pour l'ouvrir."],
   ["Importer", "Entreprises", "Données > Importer un fichier dans cette table…, avec « Entreprises à importer.csv ».", "2 lignes mises à jour et 1 ajoutée sont annoncées."],
   ["Copier une liste", "Contacts", "Tire vers le bas le petit carré de la case C25.", "Les nouvelles cases ont aussi leur flèche."],
   ["Tableau de bord", "Tableau de bord", "Change un montant dans Dépenses, puis reviens dans Tableau de bord.", "Le total, le tableau et les graphiques ont changé."],

@@ -67,10 +67,13 @@ export const newDraft = () => invoke<string>("nouveau_brouillon");
 export const dropDraft = (path: string) => invoke<void>("retirer_brouillon", { chemin: path });
 export const exists = (path: string) => invoke<boolean>("fichier_present", { chemin: path });
 
+const OPENED = ["calc", "xlsx", "xlsm", "csv", "tsv", "txt"];
+export const canOpen = (path: string) => OPENED.some((e) => path.toLowerCase().endsWith(`.${e}`));
+
 export const askOpen = () =>
   open({
     multiple: false,
-    filters: [{ name: "Classeurs", extensions: ["calc", "xlsx", "xlsm", "csv", "tsv", "txt"] }],
+    filters: [{ name: "Classeurs", extensions: OPENED }],
   });
 
 const withExtension = (path: string | null, extension: string) =>
@@ -84,8 +87,9 @@ export interface Attachment {
 /** Fichiers à joindre à une table, copiés par l'application. */
 export async function join(): Promise<Attachment[]> {
   const paths = await open({ multiple: true, title: "Joindre des fichiers" });
-  return paths?.length ? invoke<Attachment[]>("joindre", { chemins: paths }) : [];
+  return paths?.length ? joinPaths(paths) : [];
 }
+export const joinPaths = (paths: string[]) => invoke<Attachment[]>("joindre", { chemins: paths });
 /** `book` : chemin du classeur, au cas où l'application n'a plus sa copie. */
 export const openAttachment = (book: string, { id, nom }: Attachment) => invoke<void>("ouvrir_piece", { classeur: book, id, nom });
 export async function saveAttachment(book: string, { id, nom }: Attachment) {

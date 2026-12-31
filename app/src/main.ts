@@ -3,12 +3,13 @@
 
 import { BorderType, BorderStyle } from "@ironcalc/wasm";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { Guide, appVersion, openAbout, openReport, openShortcuts, setupHelp } from "./commun/aide";
 import { ICONS } from "./commun/icons";
 import { SEP, closeMenus, popup, setupMenubar, type MenuItem } from "./commun/menus";
-import { isMac, localizeShortcutTitles } from "./commun/platform";
+import { isLinux, isMac, localizeShortcutTitles } from "./commun/platform";
 import { THEME_LABELS, initTheme, keepPageLight, setKeepPageLight, setTheme, themeChoice } from "./commun/theme";
 import { checkForUpdates } from "./commun/updates";
 import * as docs from "./documents";
@@ -1533,6 +1534,51 @@ const failed = await docs.restoreSession();
 refresh();
 editor.focus();
 if (failed.length) showError(`Ces classeurs n'ont pas pu être rouverts : ${failed.join(", ")}`);
+
+// Fichiers glissés sur la fenêtre : joints à la ligne d'une table, ou ouverts si
+// ce sont des classeurs.
+const dropMark = Object.assign(document.createElement("div"), { className: "drop-mark", hidden: true });
+document.body.append(dropMark);
+/** Seul Windows compte en pixels de l'écran. */
+const dropPoint = ({ x, y }: { x: number; y: number }): [number, number] => {
+  const scale = isMac || isLinux ? 1 : devicePixelRatio;
+  return [x / scale, y / scale];
+};
+const dropTarget = (at: { x: number; y: number }) => (document.querySelector("dialog[open]") || guide.shown ? null : tableView.fileTarget(...dropPoint(at)));
+
+async function dropped(paths: string[], at: { x: number; y: number }) {
+  if (!paths.length || document.querySelector("dialog[open]") || !editor.commit()) return;
+  // Repérée après la saisie en cours, qui a pu ajouter ou trier des lignes.
+  const target = dropTarget(at);
+  const from = { doc: docs.activeDoc(), sheet: book().getSelectedSheet() };
+  try {
+    if (target) {
+      const joined = await files.joinPaths(paths);
+      // La copie d'un gros fichier laisse le temps de changer de feuille.
+      if (docs.activeDoc() !== from.doc || book().getSelectedSheet() !== from.sheet) return showError("Les fichiers n'ont pas été joints : la table n'est plus affichée.");
+      tableView.attach(target.column, target.row, joined);
+    } else if (paths.every(files.canOpen)) for (const path of paths) await openPath(path);
+    else showError("Pour joindre un fichier, déposez-le dans une colonne « Fichiers joints » d'une table. Un classeur déposé ailleurs s'ouvre.");
+  } catch (error) {
+    showError(error);
+  }
+}
+
+void getCurrentWebview().onDragDropEvent(({ payload }) => {
+  const target = payload.type === "over" ? dropTarget(payload.position) : null;
+  dropMark.hidden = !target;
+  if (target) {
+    const { left, top, width, height } = target.box;
+    Object.assign(dropMark.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+  }
+  if (payload.type === "drop") void dropped(payload.paths, payload.position);
+});
+// Si l'application ne reçoit pas le fichier, il ne doit pas la remplacer.
+for (const type of ["dragover", "drop"] as const) {
+  window.addEventListener(type, (e) => {
+    if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
+  });
+}
 
 /** Écrit tout, puis quitte. */
 async function quit() {

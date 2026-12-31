@@ -1113,6 +1113,46 @@ await test("table : fichiers joints", async (page, t) => {
   assert.equal(await page.locator(".tv-file").count(), 2);
 });
 
+await test("fichiers glissés sur la fenêtre", async (page, t) => {
+  await withTables(page, t);
+  await page.click(".tv-add");
+  await column(page, "Devis", "fichiers");
+  const middle = async (locator) => {
+    const box = await locator.boundingBox();
+    return [box.x + box.width / 2, box.y + box.height / 2];
+  };
+  const drag = async (type, [x, y], ...paths) => {
+    await page.evaluate((a) => window.__drag(...a), [type, x, y, paths]);
+    await page.waitForTimeout(80);
+  };
+  const files = () => page.locator(".tv-file").allTextContents();
+  // Sur la case, puis sur une autre case de la ligne : il n'y a qu'une colonne de fichiers.
+  const target = await middle(cell(page, 1, 4));
+  await drag("over", target);
+  const mark = await page.locator(".drop-mark").boundingBox();
+  assert.ok(Math.abs(mark.x + mark.width / 2 - target[0]) < 2 && Math.abs(mark.y + mark.height / 2 - target[1]) < 2);
+  if (process.env.IMAGES) await page.screenshot({ path: `${process.env.IMAGES}/glisser.png` });
+  await drag("drop", target, "/moi/devis.pdf");
+  assert.ok(await page.locator(".drop-mark").isHidden());
+  await drag("drop", await middle(cell(page, 1, 2)), "/moi/été.png");
+  assert.deepEqual(await files(), ["devis.pdf", "été.png"]);
+  assert.equal(await cell(page, 1, 4).locator(".tv-file").count(), 2);
+  await t.k.press("Control+z");
+  assert.deepEqual(await files(), ["devis.pdf"]);
+  // Ailleurs : un message, ou le classeur s'ouvre.
+  await page.locator(".tab-row", { hasText: "Feuil1" }).click();
+  await drag("over", [600, 400]);
+  assert.ok(await page.locator(".drop-mark").isHidden());
+  await drag("drop", [600, 400], "/moi/devis.pdf");
+  assert.match(await page.textContent("#message-body"), /colonne «\sFichiers joints\s»/);
+  await drag("drop", [600, 400], "/moi/autre.pdf");
+  await t.k.press("Escape");
+  await t.saved();
+  await page.evaluate(() => window.__files.set("/moi/Reçu.calc", [...window.__files.values()][0]));
+  await drag("drop", [600, 400], "/moi/Reçu.calc");
+  await page.waitForFunction(() => document.querySelector("#file-name").textContent === "Reçu");
+});
+
 await test("table : choix, date et case", async (page, t) => {
   await withTables(page, t);
   const { k } = t;

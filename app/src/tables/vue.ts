@@ -353,6 +353,44 @@ export class TableView {
     edit.input.addEventListener("blur", () => setTimeout(() => this.field?.edit === edit && document.activeElement !== edit.input && document.hasFocus() && this.commit()));
   }
 
+  /** Case où déposer des fichiers à cet endroit de l'écran. Avec une seule
+      colonne de fichiers, toute la ligne y mène. */
+  fileTarget(x: number, y: number): { column: number; row: number; box: DOMRect } | null {
+    const under = document.elementFromPoint(x, y);
+    if (!this.table || !under || !this.root.contains(under)) return null;
+    const accepts = (c?: Column) => c?.type === "fichiers" && !c.formula;
+    const pick = (all: Column[], here?: Column) => {
+      if (accepts(here)) return here;
+      const some = all.filter(accepts);
+      return some.length === 1 ? some[0] : undefined;
+    };
+    if (this.side.contains(under)) {
+      const id = under.closest(".tv-line")?.querySelector<HTMLElement>("[data-column]")?.dataset.column;
+      const column = pick(this.table.columns, this.table.columns.find((c) => String(c.id) === id));
+      const value = column && this.side.querySelector(`.tv-value[data-column="${column.id}"]`);
+      return value && this.card !== null ? { column: column.id, row: this.card, box: value.getBoundingClientRect() } : null;
+    }
+    if (!this.canvas.contains(under) || under.closest(".tv-head")) return null;
+    const at = this.hit({ clientX: x, clientY: y });
+    if (!at || this.lines[at.line].kind === "group") return null;
+    const column = pick(this.columns, this.columns[at.column]);
+    if (!column) return null;
+    const box = this.canvas.getBoundingClientRect();
+    const left = this.columns.slice(0, this.columns.indexOf(column)).reduce((sum, c) => sum + c.width, GUTTER);
+    return {
+      column: column.id,
+      row: this.rowAt(at.line) ?? this.table.rows + 2,
+      box: new DOMRect(box.left + left, box.top + HEAD + at.line * ROW, column.width, ROW),
+    };
+  }
+
+  /** Joint des fichiers déjà copiés par l'application. */
+  attach(column: number, row: number, files: Attachment[]) {
+    this.fresh.add(row);
+    this.change(() => attachFiles(this.book, this.table!.sheet, column, row, files), row);
+    this.focus();
+  }
+
   /** Fichiers joints d'une ligne : les ouvrir, les retirer, en ajouter. */
   private fileMenu(column: Column, row: number | null, anchor: HTMLElement) {
     const { sheet, rows } = this.table!;
@@ -361,9 +399,7 @@ export class TableView {
     const join = async () => {
       const files = await this.host.files.join();
       if (!files.length) return;
-      this.fresh.add(at);
-      this.change(() => attachFiles(this.book, sheet, column.id, at, files), at);
-      this.focus();
+      this.attach(column.id, at, files);
     };
     if (!names.length) return void join();
     const items = names.map((name): MenuItem => {
@@ -516,7 +552,7 @@ export class TableView {
 
   // --- Souris ---------------------------------------------------------------------------
 
-  private hit(e: MouseEvent): Point | null {
+  private hit(e: Pick<MouseEvent, "clientX" | "clientY">): Point | null {
     const box = this.canvas.getBoundingClientRect();
     const line = Math.floor((e.clientY - box.top - HEAD) / ROW);
     const x = e.clientX - box.left;

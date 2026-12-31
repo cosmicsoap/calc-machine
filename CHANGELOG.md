@@ -3,6 +3,7 @@
 - Sur **Mac**, les menus du système et ses fenêtres Ouvrir et Enregistrer sont en français. ⌘A y sélectionne toute la feuille, ⌘W ferme le classeur et ⌘Q enregistre avant de quitter.
 - **Annuler** montre la feuille où le changement est défait, au lieu de le défaire sans rien dire dans une autre.
 - Corrections : une **colonne calculée** pouvait être refusée quand elle citait une colonne du même nom dans une autre table. Dans un **PDF**, un trait ne barre plus les graphiques. À l'export **Excel**, les graphiques gardent leur place et ne se recouvrent plus.
+- **Glisser un fichier** sur la ligne d'une table le joint, si elle a une colonne de fichiers joints. Un classeur glissé ailleurs s'ouvre. Avant, un fichier glissé prenait la place de l'application, qu'il fallait forcer à quitter.
 - L'**historique des versions** signale aussi les graphiques et les blocs de tableau de bord ajoutés, modifiés ou supprimés, et revenir à une version garde la feuille affichée.
 - L'export **Excel** ou CSV confirme où le fichier est enregistré. Les listes d'un tableau de bord y gardent de vrais nombres et de vraies dates.
 - Corrections : le bouton **Filtre** de la barre d'outils s'allumait à l'envers, et les boutons d'une fenêtre restent visibles dans une petite fenêtre.

@@ -232,9 +232,24 @@ fn menu_mac(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wr
     )
 }
 
+/// La fenêtre n'affiche que l'application : un fichier ou un site ouvert à sa
+/// place la rendrait inutilisable.
+fn est_l_application(adresse: &tauri::Url) -> bool {
+    match adresse.scheme() {
+        "http" | "https" => matches!(adresse.host_str(), Some("tauri.localhost" | "localhost")),
+        "file" => false,
+        _ => true,
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(
+            tauri::plugin::Builder::<_, ()>::new("garde")
+                .on_navigation(|_, adresse| est_l_application(adresse))
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
@@ -279,7 +294,17 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::decoder;
+    use super::{decoder, est_l_application};
+
+    #[test]
+    fn la_fenetre_garde_l_application() {
+        let garde = |adresse: &str| est_l_application(&adresse.parse().unwrap());
+        assert!(garde("tauri://localhost/"));
+        assert!(garde("http://tauri.localhost/"));
+        assert!(garde("about:blank"));
+        assert!(!garde("file:///Users/moi/contrat.pdf"));
+        assert!(!garde("https://example.com/"));
+    }
 
     #[test]
     fn decode_les_chemins() {
