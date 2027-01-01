@@ -1,0 +1,15 @@
+name: Mesure
+on:
+  push:
+    branches: [claude/mesure-barre-titre]
+permissions: { contents: read }
+jobs:
+  mesure:
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix: { machine: [macos-14, macos-15, macos-26] }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sw_vers -productVersion && swiftc mesure.swift -o mesure && ./mesure
