@@ -364,3 +364,24 @@ fn garde_les_notes() {
         "{lues:?}"
     );
 }
+
+#[test]
+fn garde_les_styles() {
+    let mut m = Model::new_empty("essai", "fr", "Europe/Paris", "fr").unwrap();
+    let mut style = m.get_named_style("normal").unwrap();
+    style.font.b = true;
+    let tout = ironcalc_base::types::StyleIncludes::default();
+    m.create_named_style("Total", &style, tout).unwrap();
+    m.set_user_input(0, 2, 2, "12".into()).unwrap();
+    m.set_cell_style_by_name(0, 2, 2, "Total").unwrap();
+    let excel = cm_io_xlsx::exporter(&m.to_bytes()).unwrap();
+    let repris = cm_io_xlsx::importer(&excel, "essai", "Europe/Paris").unwrap();
+    let mut m = Model::from_bytes(&repris.octets, "fr").unwrap();
+    assert_eq!(m.get_cell_named_style(0, 2, 2).unwrap(), "Total");
+    // Le modifier change encore la cellule.
+    style.font.sz = 20;
+    m.update_named_style("Total", "Total", &style, tout)
+        .unwrap();
+    let lu = m.get_style_for_cell(0, 2, 2).unwrap();
+    assert!(lu.font.b && lu.font.sz == 20);
+}

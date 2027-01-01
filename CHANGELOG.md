@@ -1,5 +1,6 @@
 ## 1er janvier 2027
 
+- **Styles** : **Format > Styles** donne à des cellules, des lignes ou des colonnes une mise en forme qui porte un nom, comme Titre, Total ou Montant. La modifier change toutes les cellules qui l'ont.
 - **Fichier > Imprimer…** (⌘P) imprime directement, avec les mêmes réglages que l'export en PDF, qui passe à ⇧⌘P.
 - **Fichier > Renommer…**, ou un clic sur le nom du classeur, renomme son fichier et garde ses versions. **Afficher dans le Finder** ouvre son dossier.
 - **Coller sans mise en forme** (⇧⌘V) ne colle que les valeurs, et **Insertion > Date du jour** (⌘;) écrit la date d'aujourd'hui.

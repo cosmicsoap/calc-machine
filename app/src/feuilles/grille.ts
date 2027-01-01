@@ -21,7 +21,7 @@ import { noteAt, readNotes, type Note } from "../notes";
 import { jointAt, readJoints, type Joint } from "../joints";
 import { changedOriginal } from "../originaux";
 import type { JointCell } from "./joint";
-import { readFilter, type SheetFilter } from "../tri";
+import { readFilter, usedColumns, type SheetFilter } from "../tri";
 import { isMac } from "../commun/platform";
 import { Axis } from "./axe";
 import { placeChart } from "../graphiques";
@@ -955,7 +955,7 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
       dans une plage. Sert après un changement de police ou un collage. */
   widenNumbers(range?: Range) {
     const sheet = this.sheet;
-    for (let c = range?.c1 ?? 1; c <= (range?.c2 ?? this.lastColumn); c++) {
+    for (let c = range?.c1 ?? 1; c <= Math.min(range?.c2 ?? this.lastColumn, this.lastColumn); c++) {
       const now = this.columns.sizeOf(c);
       if (!now) continue;
       let width = 0;
@@ -1004,6 +1004,32 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
         if (height !== this.rows.sizeOf(row)) this.book.setRowsHeight(sheet, row, row, height);
       }
     });
+  }
+
+  /** Agrandit, dans toutes les feuilles, les lignes trop basses pour leur texte
+      et les colonnes trop étroites pour leurs nombres. */
+  growAll() {
+    const { book } = this;
+    let left = 20000;
+    for (let sheet = 0; sheet < book.getWorksheetsProperties().length; sheet++) {
+      const merged = book.getMergedCells(sheet);
+      for (const c of usedColumns(book, sheet)) {
+        let width = 0;
+        for (const row of book.getRowsWithData(sheet, c)) {
+          if (!left--) return;
+          const { style } = book.getCellStyle(sheet, row, c);
+          const height = Math.ceil(lineHeight(style)) + 6;
+          const now = book.getRowHeight(sheet, row);
+          // Une ligne masquée le reste.
+          if (now && height > now) book.setRowsHeight(sheet, row, row, height);
+          if (book.getCellType(sheet, row, c) !== CELL_NUMBER || merged.some((m) => m.row === row && m.column === c)) continue;
+          this.ctx.font = fontOf(style);
+          width = Math.max(width, this.ctx.measureText(book.getFormattedCellValue(sheet, row, c)).width);
+        }
+        const now = book.getColumnWidth(sheet, c);
+        if (now && width + 2 * PADDING > now) book.setColumnsWidth(sheet, c, c, Math.ceil(width) + 2 * PADDING + 2);
+      }
+    }
   }
 
   // --- Dessin ---------------------------------------------------------------------------

@@ -349,6 +349,69 @@ await test("coller sans mise en forme : valeurs entières, sans formule", async 
   assert.deepEqual(await pasted("E"), wanted);
 });
 
+await test("styles : appliquer, modifier partout, créer, supprimer", async (page, { type, go, k, menu }) => {
+  const look = async (cell) => {
+    await go(cell);
+    return page.evaluate(() => [document.querySelector('[data-action="bold"]').className, document.querySelector("#font-size").value].join("/"));
+  };
+  await type("A1", "Mes dépenses", "Loyer", "Total");
+  await type("B2", "650,5", "650,5");
+  await go("A3:B3");
+  const before = await look("A3");
+  await go("A3:B3");
+  await menu("Format", "Styles", "Total");
+  assert.notEqual(await look("B3"), before);
+  await page.locator(".tab-row").first().waitFor();
+  // Une colonne entière : le format des nombres, sans toucher au reste.
+  await go("B1:B1048576");
+  await menu("Format", "Styles", "Montant");
+  const total = await look("B3");
+  await k.press("Control+c");
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /650,50\s?€/);
+  await go("A1");
+  await menu("Format", "Styles", "Titre");
+  assert.match(await look("A1"), /\/18$/);
+  // Modifier « Total » change les cellules qui l'ont, en une seule étape.
+  await menu("Format", "Styles", "Modifier les styles…");
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/styles.png` });
+  await page.locator(".color-rules li", { hasText: "Total" }).locator('[value="edit"]').click();
+  await page.fill("#style-size", "20");
+  await page.evaluate(() => {
+    const fill = document.querySelector("#style-fill");
+    fill.value = "#d4efd9";
+    fill.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/style.png` });
+  await page.click("#message button.primary");
+  await page.locator("#message-title", { hasText: /^Styles$/ }).waitFor();
+  await k.press("Escape");
+  assert.match(await look("A3"), /\/20$/);
+  assert.match(await look("B3"), /\/20$/, "« Montant » n'a pas fait perdre « Total »");
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/styles2.png` });
+  await k.press("Control+z");
+  assert.equal(await look("A3"), total);
+  // Un style à soi, à partir d'une cellule.
+  await go("A2");
+  await k.press("Control+i");
+  await menu("Format", "Styles", "Créer un style avec cette cellule…");
+  await page.fill("#style-name", "total");
+  await page.click("#message button.primary");
+  await page.waitForFunction(() => /s'appelle déjà/.test(document.querySelector(".form-error").textContent));
+  await page.fill("#style-name", "Payé");
+  await page.click("#message button.primary");
+  await go("B2");
+  await menu("Format", "Styles", "Payé");
+  const checked = () => page.evaluate(() => [...document.querySelectorAll(".menu-item")].filter((e) => e.textContent.includes("Payé")).length);
+  await page.locator(".menubar-item", { hasText: "Format" }).click();
+  await page.locator(".menu-item", { has: page.locator('.label:text-is("Styles")') }).hover();
+  assert.ok(await checked());
+  await k.press("Escape");
+  await k.press("Escape");
+  await menu("Format", "Styles", "Modifier les styles…");
+  await page.locator(".color-rules li", { hasText: "Payé" }).locator('[value="delete"]').click();
+  await page.waitForFunction(() => ![...document.querySelectorAll(".color-rules li")].some((e) => e.textContent.includes("Payé")));
+});
+
 await test("zoom, plein écran et date du jour", async (page, { go, k, menu, content }) => {
   const zoom = () => page.inputValue("#zoom");
   await menu("Affichage", "Zoom", "Zoom avant");

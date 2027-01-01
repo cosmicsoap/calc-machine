@@ -104,6 +104,8 @@ const STEPS = [
   ["Tableau croisé", "Contacts", "Données > Tableau croisé…, avec Ville en lignes et Groupe en colonnes.", "Il marche aussi sur une feuille ordinaire."],
   ["Versions", "Toutes", "Fichier > Historique des versions…, écris un nom, puis Garder la version actuelle.", "Elle apparaît dans la liste, avec son nom."],
   ["Versions", "Toutes", "Change une case, rouvre l'historique et choisis cette version, puis Revenir à cette version.", "Le changement est décrit à droite, puis la case retrouve sa valeur."],
+  ["Styles", "Budget", "Sélectionne une ligne, puis Format > Styles > Total. Ensuite Format > Styles > Modifier les styles…, et change la couleur de Total.", "La ligne prend le style, puis change de couleur avec lui."],
+  ["Styles", "Budget", "Mets une cellule en forme à ton goût, puis Format > Styles > Créer un style avec cette cellule….", "Ton style apparaît dans le menu et s'applique à d'autres cellules."],
   ["Imprimer", "Budget", "⌘P, puis Imprimer. Tu peux annuler dans la fenêtre du Mac.", "L'aperçu du Mac montre le tableau et les graphiques, dans le bon sens et sans page blanche."],
   ["PDF", "Budget", "⇧⌘P, puis Exporter.", "Le PDF montre le tableau et les graphiques."],
   ["Excel", "Toutes", "Fichier > Exporter en Excel, puis ouvre le fichier.", "Feuilles, listes et graphiques sont là."],

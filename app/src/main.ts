@@ -59,6 +59,8 @@ import { nameVersion } from "./sauvegardes";
 import { changedOriginal, checkOriginals } from "./originaux";
 import { filesAt, readJoints, setFiles } from "./joints";
 import { JointTip, type JointCell } from "./feuilles/joint";
+import { askStyle, askStyles, lookOf } from "./feuilles/styles";
+import { applyStyle, deleteStyle, readStyles, saveStyle, styleAt, styleFrom, styleLabel, type NamedLook } from "./styles";
 import { fillPaper } from "./feuilles/papier";
 import { plainValues } from "./valeurs";
 import { clearRecents, forgetRecent, recentFiles, splitPath } from "./recents";
@@ -734,6 +736,72 @@ async function merge() {
   }
   const { row, column } = grid.cursor;
   grid.select(row, column, s, false);
+}
+
+const applyLook = (look: NamedLook | null) => {
+  if (!editor.commit()) return;
+  grid.change(() => {
+    applyStyle(book(), look);
+    grid.widenNumbers(grid.selection);
+    grid.fitRows(undefined, true);
+  });
+};
+
+const styleItems = (): MenuItem[] => {
+  const current = styleAt(book(), grid.cursor.row, grid.cursor.column);
+  const same = (name: string) => name.toLowerCase() === current.toLowerCase();
+  return [
+    ...readStyles(book()).map((look) => ({ label: styleLabel(look.name), labelStyle: lookOf(look), checked: same(look.name), action: () => applyLook(look) })),
+    SEP,
+    { label: "Aucun style", checked: !current, action: () => applyLook(null) },
+    SEP,
+    { label: "Créer un style avec cette cellule…", action: () => void newStyle() },
+    { label: "Modifier les styles…", action: () => void editStyles() },
+  ];
+};
+
+const STYLE_FORMATS = (): [string, string][] => NUMBER_FORMATS.map(([label, format]) => [label, format]);
+
+/** Crée un style à partir de la cellule active, et le lui donne. */
+async function newStyle() {
+  if (!editor.commit()) return;
+  const { row, column } = grid.cursor;
+  const look = await askStyle(ask, book(), { name: "", ...styleFrom(book(), grid.sheet, { r1: row, c1: column }) }, "", STYLE_FORMATS());
+  if (look) applyLook(look);
+}
+
+/** Le moteur garde tels quels ceux qu'un fichier Excel déclare comme les siens. */
+const FIXED_STYLE = "Ce style est un de ceux d'Excel, repris avec le fichier : il ne se modifie pas et ne se supprime pas. Donnez-en un autre à ces cellules.";
+
+async function editStyles() {
+  if (!editor.commit()) return;
+  for (;;) {
+    const answer = await askStyles(ask, book());
+    if (!answer) return;
+    if (answer.action === "add") return newStyle();
+    const { look } = answer;
+    if (answer.action === "delete") {
+      grid.change(() => {
+        try {
+          deleteStyle(book(), look.name);
+        } catch {
+          throw new Error(FIXED_STYLE);
+        }
+      });
+    } else {
+      const next = await askStyle(ask, book(), look, look.name, STYLE_FORMATS());
+      if (next) {
+        grid.change(() => {
+          try {
+            saveStyle(book(), next, look.name);
+          } catch {
+            throw new Error(FIXED_STYLE);
+          }
+          grid.growAll();
+        });
+      }
+    }
+  }
 }
 
 const clearFormat = () => {
@@ -1733,6 +1801,7 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
   {
     label: "Format",
     items: () => [
+      { label: "Styles", submenu: styleItems() },
       { label: "Nombre", submenu: numberItems() },
       {
         label: "Texte",

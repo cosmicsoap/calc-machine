@@ -240,6 +240,15 @@ L'aperçu suit vos choix. Le résultat se met à jour quand les données changen
 - **Affichage > Zoom** agrandit ou réduit la grille (⌘+ et ⌘-), et **Plein écran** lui donne toute la place.
 - **Affichage > Thème** passe en mode sombre. **Garder la grille blanche** n'assombrit que le reste de la fenêtre.
 
+### Styles
+
+Un **style** est une mise en forme qui porte un nom. **Format > Styles** en propose six, pour des cellules, des lignes ou des colonnes entières : **Titre**, **En-tête**, **Total**, **Note**, et **Montant** et **Date**, qui ne règlent que l'affichage des nombres.
+
+- **Modifier les styles…** change toutes les cellules qui ont ce style, dans toutes les feuilles.
+- **Créer un style avec cette cellule…** reprend la mise en forme de la cellule active et lui donne un nom.
+- Une cellule n'a qu'un style. Ce que vous changez ensuite à la main sur une cellule reste, même quand son style est modifié.
+- Ce sont les « Styles de cellules » d'Excel : ils sont repris à l'ouverture et gardés à l'export.
+
 ### Couleurs automatiques
 
 **Format > Couleurs automatiques…** (ou un clic droit sur une cellule) colore les cellules selon ce qu'elles contiennent, et suit leurs changements.
