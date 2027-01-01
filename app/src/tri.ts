@@ -4,6 +4,7 @@
 import type { AutoFilter, Filter, FilterCondition } from "@ironcalc/wasm";
 
 import { group } from "./groupe";
+import { moveJoints, readJoints } from "./joints";
 import { moveNotes, readNotes } from "./notes";
 import { CELL_TEXT, LAST_COLUMN, columnName, parseRange, rangeName, type Range, type Workbook } from "./moteur";
 
@@ -150,10 +151,10 @@ export function sortRange(book: Workbook, sheet: number, range: Range, keys: Sor
   const { row, column, range: selected } = book.getSelectedView();
   const ranks = keys.map((key) => textRanks(book, sheet, key.column, first, range.r2));
   const helpers = ranks.filter((r) => r !== null);
-  // Les notes ne suivent pas le tri du moteur : une colonne de plus retient la
+  // Les notes et les fichiers joints ne suivent pas le tri du moteur : une colonne de plus retient la
   // place d'origine des lignes.
   const lines = { ...range, r1: first };
-  const noted = readNotes(book, sheet).some((n) => n.ranges.some((r) => r.r1 <= lines.r2 && r.r2 >= lines.r1 && r.c1 <= lines.c2 && r.c2 >= lines.c1));
+  const noted = [...readNotes(book, sheet), ...readJoints(book, sheet)].some((n) => n.ranges.some((r) => r.r1 <= lines.r2 && r.r2 >= lines.r1 && r.c1 <= lines.c2 && r.c2 >= lines.c1));
   if (noted) helpers.push(Array.from({ length: range.r2 - first + 1 }, (_, i) => String(first + i)));
   let order: number[] = [];
   // Le moteur trie sous une ligne de titres : il en faut une.
@@ -193,7 +194,10 @@ export function sortRange(book: Workbook, sheet: number, range: Range, keys: Sor
       if (noted) order = Array.from({ length: bottom - top + 1 }, (_, i) => Number(book.getCellContent(sheet, top + i, right)));
       if (helpers.length) book.deleteColumns(sheet, range.c2 + 1, helpers.length);
       if (extraRow) book.deleteRows(sheet, 1, 1);
-      if (noted) moveNotes(book, sheet, lines, order);
+      if (noted) {
+        moveNotes(book, sheet, lines, order);
+        moveJoints(book, sheet, lines, order);
+      }
       for (const f of fragile) book.setUserInput(f.sheet, f.row, f.column, f.content);
       book.evaluate();
       if (filter) book.setAutoFilter(sheet, { range: filter.range, columns: filter.columns });

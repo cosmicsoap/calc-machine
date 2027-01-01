@@ -17,3 +17,4 @@ jobs:
       - run: npm ci && npx tauri build --debug --no-bundle --config '{"bundle":{"createUpdaterArtifacts":false}}'
         working-directory: app
       - run: ./target/debug/calc-machine
+        timeout-minutes: 3

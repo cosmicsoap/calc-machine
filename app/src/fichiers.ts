@@ -68,6 +68,10 @@ export const titleBarHeight = () => invoke<number>("barre_de_titre");
 
 export const newDraft = () => invoke<string>("nouveau_brouillon");
 export const dropDraft = (path: string) => invoke<void>("retirer_brouillon", { chemin: path });
+/** Renomme un classeur et ses sauvegardes. Renvoie son nouveau chemin. */
+export const rename = (path: string, name: string, backups: string) => invoke<string>("renommer", { chemin: path, nom: name, sauvegardes: backups });
+/** Montre le fichier dans son dossier. */
+export const reveal = (path: string) => invoke<void>("montrer_fichier", { chemin: path });
 export const exists = (path: string) => invoke<boolean>("fichier_present", { chemin: path });
 
 const OPENED = ["calc", "xlsx", "xlsm", "csv", "tsv", "txt"];
@@ -96,6 +100,16 @@ export async function join(): Promise<Attachment[]> {
   return paths?.length ? joinPaths(paths) : [];
 }
 export const joinPaths = (paths: string[]) => invoke<Attachment[]>("joindre", { chemins: paths });
+export interface Original {
+  id: string;
+  chemin: string;
+  /** Date de sa dernière modification, en millisecondes. */
+  quand: number;
+}
+/** Parmi ces fichiers joints, ceux dont l'original a changé depuis. */
+export const changedOriginals = (ids: string[]) => invoke<Original[]>("originaux_changes", { ids });
+/** Copie de nouveau l'original. Même `id` si son contenu est le même. */
+export const recopyOriginal = (id: string) => invoke<Attachment>("recopier_original", { id });
 /** `book` : chemin du classeur, au cas où l'application n'a plus sa copie. */
 export const openAttachment = (book: string, { id, nom }: Attachment) => invoke<void>("ouvrir_piece", { classeur: book, id, nom });
 export async function saveAttachment(book: string, { id, nom }: Attachment) {
@@ -118,4 +132,8 @@ export const askPdf = async (name: string) =>
 /** Écrit des pages décrites par feuilles/impression.ts. */
 export const writePdf = (path: string, pages: object) =>
   invoke<void>("exporter_pdf", new TextEncoder().encode(JSON.stringify(pages)), { headers: { chemin: encodeURIComponent(path) } });
+/** Imprime ces pages. Faux si le système ne le fait pas lui-même. */
+export const printPages = (pages: object) => invoke<boolean>("imprimer", new TextEncoder().encode(JSON.stringify(pages)));
+/** Imprime ce que montre la fenêtre. */
+export const printWindow = () => invoke<void>("imprimer_fenetre");
 export const showPdf = (path: string) => invoke<void>("ouvrir_pdf", { chemin: path });

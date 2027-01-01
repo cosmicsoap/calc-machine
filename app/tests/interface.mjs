@@ -3,6 +3,7 @@
 // Navigateur : celui de Playwright, ou CHROME=/chemin/du/navigateur.
 
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { preview } from "vite";
@@ -294,6 +295,89 @@ await test("ouvrir un Excel crée une copie et annonce les pertes", async (page,
   assert.match(await page.textContent("#save-status"), /^Copie de « Ventes\.xlsx » · Brouillon/);
 });
 
+await test("renommer un classeur et le montrer dans son dossier", async (page, { type, k, menu, saved }) => {
+  const name = () => page.textContent("#file-name");
+  await type("A1", "budget");
+  // Un brouillon n'a pas de fichier : renommer l'enregistre.
+  await page.evaluate(() => (window.__dialog = "/moi/Budget.calc"));
+  await page.click("#file-name");
+  await page.waitForFunction(() => document.querySelector("#file-name").textContent === "Budget");
+  await menu("Fichier", "Renommer…");
+  assert.equal(await page.inputValue("#new-name"), "Budget");
+  await k.type("Budget 2027");
+  await k.press("Enter");
+  await page.waitForFunction(() => document.querySelector("#file-name").textContent === "Budget 2027");
+  await type("A2", "suite");
+  await page.waitForFunction(() => document.querySelector("#save-status").textContent === "Enregistré");
+  assert.deepEqual(await page.evaluate(() => [...window.__files.keys()]), ["/moi/Budget 2027.calc"]);
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("cm.recents"))), ["/moi/Budget 2027.calc"]);
+  await menu("Fichier", "Afficher dans le dossier");
+  assert.equal(await page.evaluate(() => window.__revealed), "/moi/Budget 2027.calc");
+  // Nom déjà pris : rien ne change.
+  await page.evaluate(() => window.__files.set("/moi/Pris.calc", new Uint8Array()));
+  await page.click("#file-name");
+  await k.type("Pris");
+  await k.press("Enter");
+  await page.waitForFunction(() => document.querySelector("#message-body").textContent.includes("existe déjà"));
+  await k.press("Enter");
+  assert.equal(await name(), "Budget 2027");
+});
+
+await test("coller sans mise en forme : valeurs entières, sans formule", async (page, { type, go, k, menu, content }) => {
+  await type("A1", "1234,56789", "=A1/3", "31/12/2026", "'007", '="a"&"b"');
+  await page.click("#name-box");
+  await go("A1:A5");
+  await k.press("Control+b");
+  await k.press("Control+c");
+  await go("C1");
+  await menu("Édition", "Coller sans mise en forme");
+  const pasted = async (c) => [await content(`${c}1`), await content(`${c}2`), await content(`${c}3`), await content(`${c}4`), await content(`${c}5`)];
+  await page.waitForTimeout(200);
+  const wanted = ["1234,56789", "411,52263", "31/12/2026", "'007", "'ab"];
+  assert.deepEqual(await pasted("C"), wanted);
+  const bold = () => page.locator('#toolbar [data-action="bold"]').evaluate((b) => b.className + b.getAttribute("aria-pressed"));
+  await go("A1");
+  const yes = await bold();
+  await go("C1");
+  assert.notEqual(await bold(), yes);
+  await k.press("Control+z");
+  assert.equal(await content("C2"), "");
+  // Le clavier, une seconde fois, après des modifications.
+  await go("E1");
+  await k.press("Control+Shift+V");
+  await page.waitForTimeout(200);
+  assert.deepEqual(await pasted("E"), wanted);
+});
+
+await test("zoom, plein écran et date du jour", async (page, { go, k, menu, content }) => {
+  const zoom = () => page.inputValue("#zoom");
+  await menu("Affichage", "Zoom", "Zoom avant");
+  assert.equal(await zoom(), "1.25");
+  await k.press("Control+-");
+  await k.press("Control+-");
+  assert.equal(await zoom(), "0.9");
+  await k.press("Control+0");
+  assert.equal(await zoom(), "1");
+  await menu("Affichage", "Zoom", "150 %");
+  assert.equal(await zoom(), "1.5");
+  await menu("Affichage", "Plein écran");
+  assert.equal(await page.evaluate(() => window.__fullscreen), true);
+  await k.press("F11");
+  await page.waitForFunction(() => window.__fullscreen === false);
+  const today = new Date().toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" });
+  await go("B2");
+  await menu("Insertion", "Date du jour");
+  assert.equal(await content("B2"), today);
+  await go("B3");
+  await k.press("Control+;");
+  assert.equal(await content("B3"), today);
+  // Dans une table : seulement là où une date a un sens.
+  await menu("Insertion", "Table");
+  await page.waitForSelector("#table-view:not([hidden])");
+  await k.press("Control+;");
+  await page.waitForFunction((t) => document.querySelector("#table-view").textContent.includes(t), today);
+});
+
 await test("fichiers récents", async (page, { type, saved, k, shown, menu }) => {
   const recents = async () => {
     await menu("Fichier");
@@ -382,7 +466,7 @@ await test("PDF : pages, titres répétés, sélection", async (page, { go, k, m
   await menu("Affichage", "Figer", "La première ligne");
   const make = async (options) => {
     await page.evaluate(() => ((window.__pdf = null), (window.__dialog = "/moi/Liste")));
-    await k.press("Control+p");
+    await k.press("Control+Shift+P");
     await page.waitForSelector(".pdf-form");
     for (const [id, value] of Object.entries(options)) await page.selectOption(`#pdf-${id}`, value);
     await page.click("#message button.primary");
@@ -408,6 +492,39 @@ await test("PDF : pages, titres répétés, sélection", async (page, { go, k, m
   assert.equal(rest.length, 0);
   assert.deepEqual(part.texts, ["Élodie 0", "31/12/2026", "Élodie 1", "31/12/2026"]);
   assert.ok(part.largeur > part.hauteur);
+});
+
+await test("imprimer : mêmes pages, une par feuille de papier", async (page, { go, k }) => {
+  const lines = ["Nom & co\tDate", ...Array.from({ length: 80 }, (_, i) => `<Élodie> ${i}\t31/12/2026`)];
+  await page.evaluate((t) => navigator.clipboard.writeText(t), lines.join("\n"));
+  await go("A1");
+  await k.press("Control+v");
+  await k.press("Control+b");
+  const print = async (orientation) => {
+    await page.evaluate(() => (window.__printed = window.__pdf = null));
+    await k.press("Control+p");
+    await page.waitForSelector(".pdf-form");
+    await page.selectOption("#pdf-orientation", orientation);
+    await page.click("#message button.primary");
+    await page.waitForFunction(() => window.__pdf);
+    await page.waitForTimeout(100);
+    return page.evaluate(() => !!window.__printed);
+  };
+  // Le Mac imprime le PDF lui-même.
+  await page.evaluate(() => (window.__mac = true));
+  assert.equal(await print("portrait"), false);
+  assert.equal(await page.locator("#paper").count(), 0);
+  await page.evaluate(() => (window.__mac = false));
+  for (const [orientation, count] of [["portrait", 2], ["landscape", 3]]) {
+    assert.equal(await print(orientation), true);
+    assert.equal(await page.locator("#paper svg:visible").count(), 0, "rien à l'écran");
+    const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+    if (IMAGES) writeFileSync(`${IMAGES}/papier-${orientation}.pdf`, pdf);
+    const sizes = [...pdf.toString("latin1").matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)].map((m) => Number(m[1]) > Number(m[2]));
+    assert.equal(sizes.length, await page.locator(".paper-page").count());
+    assert.ok(sizes.length >= count && sizes.every((wide) => wide === (orientation === "landscape")), String(sizes));
+    assert.ok((await page.locator("#paper text").allTextContents()).includes("<Élodie> 79"));
+  }
 });
 
 await test("sauvegardes : versions, comparaison, retour, dossier et réglage", async (page, { type, saved, k, shown, menu }) => {
@@ -1520,7 +1637,7 @@ await test("table : fichiers joints", async (page, t) => {
   await page.evaluate(() => (window.__dialog = "/moi/Copie"));
   await menu("Fichier", "Exporter en Excel (.xlsx)…");
   await page.waitForFunction(() => /Fichier Excel enregistré/.test(document.querySelector("#message-title").textContent));
-  assert.match(await page.textContent("#message-body"), /les tables deviennent de simples feuilles, et les fichiers joints n'y sont que des noms/);
+  assert.match(await page.textContent("#message-body"), /les tables deviennent de simples feuilles, et les fichiers joints ne sont que des noms/);
   await k.press("Escape");
   await page.locator(".tv-file").first().click({ button: "right" });
   await page.locator(".menu-item:visible", { hasText: "Joindre des fichiers…" }).waitFor();
@@ -1538,7 +1655,7 @@ await test("table : fichiers joints", async (page, t) => {
   await k.press("Enter");
   await page.locator(".menu-item", { hasText: "devis.pdf" }).hover();
   if (process.env.IMAGES) await page.screenshot({ path: `${process.env.IMAGES}/fichiers.png` });
-  await page.locator(".menu-item:visible", { hasText: "Ouvrir" }).last().click();
+  await page.locator(".menu-item:visible", { hasText: "Consulter" }).last().click();
   assert.equal(await page.evaluate(() => window.__piece.nom), "devis.pdf");
   await k.press("Enter");
   await page.locator(".menu-item", { hasText: "été.png" }).hover();
@@ -1546,6 +1663,49 @@ await test("table : fichiers joints", async (page, t) => {
   assert.equal(await page.locator(".tv-file").count(), 1);
   await menu("Édition", "Annuler");
   assert.equal(await page.locator(".tv-file").count(), 2);
+});
+
+await test("fichier joint : l'original a changé", async (page, t) => {
+  await withTables(page, t);
+  const { k } = t;
+  await page.click(".tv-add");
+  await column(page, "Devis", "fichiers");
+  await page.evaluate(() => (window.__dialog = ["/moi/devis.pdf"]));
+  await cell(page, 1, 4).dblclick();
+  await page.waitForSelector(".tv-file");
+  assert.equal(await page.locator(".tv-changed").count(), 0);
+  const opened = async () => {
+    await page.evaluate(() => (window.__piece = null));
+    await page.locator(".tv-cell .tv-file").click();
+    return page.evaluate(() => window.__piece.id);
+  };
+  const first = await opened();
+  // Au retour dans l'application, l'original a changé.
+  const change = () => page.evaluate((id) => ((window.__changed = new Set([id])), window.dispatchEvent(new Event("focus"))), first);
+  await change();
+  await page.locator(".tv-changed").click();
+  await page.waitForSelector("#message[open]");
+  assert.match(await page.textContent("#message-body"), /devis\.pdf.*1 janvier 2027.*10:05.*\/moi\/Documents/);
+  if (process.env.IMAGES) await page.screenshot({ path: `${process.env.IMAGES}/original.png` });
+  await page.locator("#message button", { hasText: "Plus tard" }).click();
+  assert.equal(await page.locator(".tv-changed").count(), 1);
+  assert.equal(await opened(), first);
+  await page.locator(".tv-changed").click();
+  await page.click("#message button.primary");
+  await page.waitForFunction(() => !document.querySelector(".tv-changed"));
+  const second = await opened();
+  assert.notEqual(second, first);
+  assert.deepEqual(await page.locator(".tv-cell .tv-file").allTextContents(), ["devis.pdf"]);
+  await k.press("Control+z");
+  assert.equal(await opened(), first);
+  // Depuis la fiche aussi.
+  await change();
+  await page.locator(".tv-changed").waitFor();
+  await cell(page, 1, 1).hover();
+  await page.locator(".tv-row .tv-open").first().click();
+  await page.locator(".tv-value .tv-changed").click();
+  await page.click("#message button.primary");
+  await page.waitForFunction(() => !document.querySelector(".tv-changed"));
 });
 
 await test("fichiers glissés sur la fenêtre", async (page, t) => {
@@ -1574,18 +1734,96 @@ await test("fichiers glissés sur la fenêtre", async (page, t) => {
   assert.equal(await cell(page, 1, 4).locator(".tv-file").count(), 2);
   await t.k.press("Control+z");
   assert.deepEqual(await files(), ["devis.pdf"]);
-  // Ailleurs : un message, ou le classeur s'ouvre.
+  // Sur une cellule : le fichier s'y joint. Un classeur s'ouvre, ou se joint.
   await page.locator(".tab-row", { hasText: "Feuil1" }).click();
-  await drag("over", [600, 400]);
-  assert.ok(await page.locator(".drop-mark").isHidden());
-  await drag("drop", [600, 400], "/moi/devis.pdf");
-  assert.match(await page.textContent("#message-body"), /colonne «\sFichiers joints\s»/);
-  await drag("drop", [600, 400], "/moi/autre.pdf");
-  await t.k.press("Escape");
+  const target2 = await t.at(3, 5);
+  await drag("over", target2);
+  const on = await page.locator(".drop-mark").boundingBox();
+  assert.ok(Math.abs(on.x + on.width / 2 - target2[0]) < 2 && Math.abs(on.y + on.height / 2 - target2[1]) < 2);
+  await drag("drop", target2, "/moi/devis.pdf");
+  assert.equal(await t.shown("C5"), "devis.pdf");
   await t.saved();
   await page.evaluate(() => window.__files.set("/moi/Reçu.calc", [...window.__files.values()][0]));
-  await drag("drop", [600, 400], "/moi/Reçu.calc");
+  await drag("drop", await t.at(3, 7), "/moi/Reçu.calc");
+  await page.locator("#message button", { hasText: "Joindre à C7" }).click();
+  await page.waitForTimeout(80);
+  assert.equal(await t.shown("C7"), "Reçu.calc");
+  // Hors de la grille, un PDF ne peut aller nulle part.
+  await drag("drop", [60, 400], "/moi/autre.pdf");
+  assert.match(await page.textContent("#message-body"), /colonne «\sFichiers joints\s»/);
+  await t.k.press("Escape");
+  await drag("drop", await t.at(3, 8), "/moi/Reçu.calc");
+  await page.click("#message button.primary");
   await page.waitForFunction(() => document.querySelector("#file-name").textContent === "Reçu");
+});
+
+await test("fichiers joints aux cellules", async (page, t) => {
+  const { type, go, k, shown, content, menu, at } = t;
+  const join = async (cell, ...paths) => {
+    await go(cell);
+    await page.evaluate((p) => (window.__dialog = p), paths);
+    await menu("Insertion", "Joindre un fichier…");
+    await page.waitForTimeout(80);
+  };
+  const over = async (column, row) => {
+    await page.mouse.move(...(await at(7, 12)));
+    await page.waitForTimeout(300);
+    await page.mouse.move(...(await at(column, row)), { steps: 3 });
+    await page.waitForTimeout(350);
+    return page.locator(".joint-tip").evaluate((e) => (e.hidden ? null : [...e.querySelectorAll(".link-open")].map((b) => b.textContent)));
+  };
+  const opened = () => page.evaluate(() => window.__piece);
+  await type("A1", "c", "a", "b");
+  await join("A1", "/moi/contrat.pdf");
+  assert.equal(await shown("A1"), "c", "le texte de la cellule reste");
+  await join("B1", "/moi/2027.txt", "/moi/un, deux.xlsx");
+  assert.equal(await shown("B1"), "2027.txt, un deux.xlsx");
+  assert.deepEqual(await over(1, 1), ["contrat.pdf"]);
+  await page.locator(".joint-tip .link-open").click();
+  assert.equal((await opened()).nom, "contrat.pdf");
+  // Le trombone ouvre le fichier, ou montre la liste s'il y en a plusieurs.
+  await page.evaluate(() => (window.__piece = null));
+  const clip = async (column, row) => {
+    const [x, y] = await at(column, row);
+    await page.mouse.click(x + 35, y);
+  };
+  await clip(1, 1);
+  assert.equal((await opened()).nom, "contrat.pdf");
+  await clip(2, 1);
+  assert.equal(await page.locator(".joint-tip .link-open").count(), 2);
+  // Le fichier suit sa ligne au tri.
+  await go("A1:B3");
+  await menu("Données", "Trier de A à Z");
+  await page.waitForTimeout(80);
+  assert.equal(await shown("A3"), "c");
+  assert.deepEqual(await over(1, 3), ["contrat.pdf"]);
+  assert.equal(await over(1, 1), null);
+  await k.press("Control+z");
+  // L'original a changé.
+  const { id } = await opened();
+  await page.evaluate((i) => ((window.__changed = new Set([i])), window.dispatchEvent(new Event("focus"))), id);
+  await page.waitForTimeout(80);
+  await over(1, 1);
+  if (IMAGES) await page.screenshot({ path: `${IMAGES}/joint.png` });
+  await page.locator(".joint-tip button", { hasText: "Mettre à jour la copie" }).click();
+  await page.click("#message button.primary");
+  await page.waitForTimeout(80);
+  await clip(1, 1);
+  assert.notEqual((await opened()).id, id);
+  await over(1, 1);
+  assert.equal(await page.locator(".joint-changed").count(), 0);
+  // Retirer : le nom écrit s'en va avec le fichier, pas un autre texte.
+  await page.locator(".joint-tip [title='Retirer le fichier']").click();
+  assert.equal(await shown("A1"), "c");
+  assert.equal(await over(1, 1), null);
+  await over(2, 1);
+  await page.locator(".joint-tip [title='Retirer le fichier']").first().click();
+  assert.equal(await shown("B1"), "un deux.xlsx");
+  await over(2, 1);
+  await page.locator(".joint-tip [title='Retirer le fichier']").click();
+  assert.equal(await content("B1"), "");
+  await k.press("Control+z");
+  assert.deepEqual(await over(2, 1), ["un deux.xlsx"]);
 });
 
 await test("fichier glissé sur un Mac : la barre de titre ne compte pas", async (page) => {

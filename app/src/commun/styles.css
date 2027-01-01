@@ -241,6 +241,13 @@ input {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 50vw;
+  cursor: pointer;
+}
+
+.file-name:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
 }
 
 .save-status {

@@ -22,6 +22,7 @@ function write(list: string[]) {
 
 export const addRecent = (path: string) => write([path, ...recentFiles().filter((p) => p !== path)]);
 export const forgetRecent = (path: string) => write(recentFiles().filter((p) => p !== path));
+export const renameRecent = (from: string, to: string) => write(recentFiles().filter((p) => p !== to).map((p) => (p === from ? to : p)));
 export const clearRecents = () => write([]);
 
 /** Nom avec son extension, qui distingue un classeur de son export, et dossier. */

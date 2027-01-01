@@ -71,8 +71,19 @@
         case "exporter_pdf":
           window.__pdf = JSON.parse(new TextDecoder().decode(args));
           return;
+        case "imprimer":
+          window.__pdf = JSON.parse(new TextDecoder().decode(args));
+          return !!window.__mac;
+        case "imprimer_fenetre":
+          window.__printed = true;
+          return;
         case "joindre":
           return args.chemins.map((c, i) => ({ id: `pj-${String(i + c.length).repeat(64).slice(0, 64)}`, nom: c.split("/").pop() }));
+        case "originaux_changes":
+          return args.ids.filter((id) => window.__changed?.has(id)).map((id) => ({ id, chemin: "/moi/Documents/devis.pdf", quand: Date.UTC(2027, 0, 1, 9, 5) }));
+        case "recopier_original":
+          window.__changed.delete(args.id);
+          return { id: `pj-${"f".repeat(64)}`, nom: "devis.pdf" };
         case "ouvrir_piece":
           window.__piece = args;
           return;
@@ -93,6 +104,21 @@
           return `/brouillons/${++drafts}.calc`;
         case "retirer_brouillon":
           files.delete(args.chemin);
+          return;
+        case "renommer": {
+          const path = args.chemin.replace(/[^/]+$/, `${args.nom.trim()}.calc`);
+          if (files.has(path)) throw `Un fichier « ${args.nom}.calc » existe déjà dans ce dossier.`;
+          files.set(path, files.get(args.chemin));
+          files.delete(args.chemin);
+          return path;
+        }
+        case "montrer_fichier":
+          window.__revealed = args.chemin;
+          return;
+        case "plugin:window|is_fullscreen":
+          return !!window.__fullscreen;
+        case "plugin:window|set_fullscreen":
+          window.__fullscreen = args.value;
           return;
         case "barre_de_titre":
           return window.__titleBar ?? 0;

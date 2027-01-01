@@ -89,12 +89,14 @@ pub fn exporter(octets: &[u8]) -> Result<Vec<u8>, Erreur> {
 /// Copie Excel d'un classeur, et réglages de ses tables.
 pub struct Copie {
     pub octets: Vec<u8>,
-    /// Un texte JSON par table, écrit par l'interface.
+    /// Un texte JSON par table ou par cellule à fichiers joints, écrit par
+    /// l'interface.
     pub tables: Vec<String>,
 }
 
 /// Copie Excel rangée dans un classeur `.calc` : elle garde en plus les réglages
-/// des tables et des tableaux de bord (règles « cm.table », « cm.bord »), qui ne serviraient à rien dans Excel.
+/// des tables et des tableaux de bord (règles « cm.table », « cm.bord »), et les
+/// fichiers joints aux cellules (« cm.fichier »), qui ne serviraient à rien dans Excel.
 pub fn exporter_copie(octets: &[u8]) -> Result<Copie, Erreur> {
     convertir(octets, true)
 }
@@ -108,7 +110,7 @@ fn convertir(octets: &[u8], garder: bool) -> Result<Copie, Erreur> {
     for f in &mut modele.workbook.worksheets {
         f.conditional_formatting.retain(|r| {
             // Tables, et tableaux de bord, écrits en cellules par l'interface.
-            let Some((_, textes)) = ["cm.table", "cm.bord"]
+            let Some((_, textes)) = ["cm.table", "cm.bord", "cm.fichier"]
                 .iter()
                 .find_map(|repere| listes::arguments(&r.cf_rule, repere))
             else {

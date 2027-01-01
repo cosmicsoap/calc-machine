@@ -950,7 +950,8 @@ html[data-theme="dark"] .chart-preview {
 }
 
 /* Lien d'une cellule, au survol. */
-.link-tip {
+.link-tip,
+.joint-tip {
   position: absolute;
   z-index: 6;
   display: flex;
@@ -965,8 +966,48 @@ html[data-theme="dark"] .chart-preview {
   color: var(--ink);
 }
 
-.link-tip[hidden] {
+.link-tip[hidden],
+.joint-tip[hidden] {
   display: none;
+}
+
+.joint-tip:not([hidden]) {
+  display: block;
+  padding-right: 4px;
+}
+
+.joint-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+
+.joint-line .link-open {
+  flex: 1;
+  max-width: 320px;
+  text-align: left;
+}
+
+.joint-changed {
+  flex: 1 0 100%;
+  padding: 2px 6px 6px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.joint-renew {
+  display: block;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  cursor: pointer;
+}
+
+.joint-renew:hover {
+  text-decoration: underline;
 }
 
 .note-tip {
@@ -1095,4 +1136,44 @@ html[data-theme="dark"] .chart-preview {
 .color-marks {
   display: flex;
   gap: 18px;
+}
+
+/* Impression : seules les pages préparées par papier.ts sortent. */
+#paper {
+  display: none;
+}
+
+@media print {
+  html,
+  body {
+    display: block;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    background: white;
+  }
+
+  body > :not(#paper) {
+    display: none !important;
+  }
+
+  #paper {
+    display: block;
+  }
+
+  .paper-page {
+    overflow: hidden;
+    break-after: page;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .paper-page:last-child {
+    break-after: auto;
+  }
+
+  .paper-page svg {
+    display: block;
+    white-space: pre;
+  }
 }

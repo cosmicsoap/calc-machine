@@ -88,6 +88,12 @@ const STEPS = [
   ["Liens vers plusieurs lignes", "Entretiens", "Double-clique dans la colonne Candidatures, puis choisis-en deux.", "Les deux noms s'affichent, et le total des salaires suit."],
   ["Fichiers joints", "Entretiens", "Dans la colonne Documents, clique sur « Plan d'accès.pdf ».", "Le PDF s'ouvre dans ton lecteur habituel."],
   ["Fichiers joints", "Entretiens", "Glisse un PDF sur une autre ligne, ou survole sa case Documents et clique sur « + Joindre ».", "Son nom s'affiche sur la bonne ligne, et un clic l'ouvre."],
+  ["Fichier dans une cellule", "Contacts", "Glisse un fichier texte ou un PDF sur une case vide, puis clique sur le trombone.", "Le fichier s'ouvre en consultation seule."],
+  ["Original modifié", "Contacts", "Modifie le fichier texte d'origine, enregistre-le, puis reviens dans Calc machine.", "Le trombone devient orange. Au survol, « Mettre à jour la copie… » remplace la copie."],
+  ["Renommer", "N'importe laquelle", "Clique sur le nom du classeur, en haut, et change-le. Puis Fichier > Afficher dans le Finder.", "Le fichier a son nouveau nom dans le Finder, et l'historique des versions est toujours là."],
+  ["Coller sans mise en forme", "N'importe laquelle", "Copie une cellule en couleur, puis Édition > Coller sans mise en forme ailleurs.", "Seule la valeur arrive, sans la couleur."],
+  ["Zoom et plein écran", "N'importe laquelle", "⌘+ et ⌘- changent la taille de la grille. Affichage > Plein écran, deux fois.", "La grille grandit et rétrécit. La fenêtre prend tout l'écran, puis revient."],
+  ["Date du jour", "N'importe laquelle", "Insertion > Date du jour.", "La date d'aujourd'hui s'écrit dans la cellule."],
   ["Fichiers récents", "N'importe laquelle", "Fichier > Fichiers récents.", "Les derniers fichiers ouverts sont listés avec leur dossier, et un clic en rouvre un."],
   ["Importer", "Entreprises", "Données > Importer un fichier dans cette table…, avec « Entreprises à importer.csv ».", "2 lignes mises à jour et 1 ajoutée sont annoncées."],
   ["Copier une liste", "Contacts", "Tire vers le bas le petit carré de la case C25.", "Les nouvelles cases ont aussi leur flèche."],
@@ -98,7 +104,8 @@ const STEPS = [
   ["Tableau croisé", "Contacts", "Données > Tableau croisé…, avec Ville en lignes et Groupe en colonnes.", "Il marche aussi sur une feuille ordinaire."],
   ["Versions", "Toutes", "Fichier > Historique des versions…, écris un nom, puis Garder la version actuelle.", "Elle apparaît dans la liste, avec son nom."],
   ["Versions", "Toutes", "Change une case, rouvre l'historique et choisis cette version, puis Revenir à cette version.", "Le changement est décrit à droite, puis la case retrouve sa valeur."],
-  ["PDF", "Budget", "⌘P, puis Exporter.", "Le PDF montre le tableau et les graphiques."],
+  ["Imprimer", "Budget", "⌘P, puis Imprimer. Tu peux annuler dans la fenêtre du Mac.", "L'aperçu du Mac montre le tableau et les graphiques, dans le bon sens et sans page blanche."],
+  ["PDF", "Budget", "⇧⌘P, puis Exporter.", "Le PDF montre le tableau et les graphiques."],
   ["Excel", "Toutes", "Fichier > Exporter en Excel, puis ouvre le fichier.", "Feuilles, listes et graphiques sont là."],
 ];
 const last = STEPS.length + 4;

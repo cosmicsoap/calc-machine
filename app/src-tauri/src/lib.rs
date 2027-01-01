@@ -7,8 +7,10 @@
 mod brouillons;
 mod csv;
 mod fenetre;
+mod origines;
 mod pdf;
 mod pieces;
+mod renommer;
 mod sauvegardes;
 
 use std::path::Path;
@@ -284,17 +286,10 @@ pub fn run() {
             }
             #[cfg(target_os = "macos")]
             {
-                // Provisoire : compare la mesure avec un vrai clic dans la page.
-                let page = tauri::Manager::get_webview_window(app, "main").unwrap();
+                let app = app.handle().clone();
                 std::thread::spawn(move || {
-                    let dormir = |s| std::thread::sleep(std::time::Duration::from_secs(s));
-                    dormir(8);
-                    let barre = fenetre::barre_de_titre(page.clone());
-                    println!("barre_de_titre {barre:?} dehors {:?} dedans {:?} echelle {:?}", page.outer_size(), page.inner_size(), page.scale_factor());
-                    let _ = page.eval("document.title='x';fetch('http://127.0.0.1:9/').catch(()=>0);window.__TAURI_INTERNALS__.invoke('plugin:window|set_title',{value:JSON.stringify([innerHeight,outerHeight,document.querySelector('.menubar').getBoundingClientRect().top])})");
-                    dormir(2);
-                    println!("page {:?}", page.title());
-                    std::process::exit(0);
+                    std::thread::sleep(std::time::Duration::from_secs(8));
+                    pdf::essai(&app);
                 });
             }
             if let Ok(magasin) = pieces::magasin(app.handle()) {
@@ -316,9 +311,15 @@ pub fn run() {
             csv::exporter_csv,
             pdf::exporter_pdf,
             pdf::ouvrir_pdf,
-            pieces::joindre,
+            pdf::imprimer,
+            pdf::imprimer_fenetre,
+            origines::joindre,
+            origines::originaux_changes,
+            origines::recopier_original,
             pieces::ouvrir_piece,
             pieces::copier_piece,
+            renommer::renommer,
+            renommer::montrer_fichier,
             sauvegardes::dossier_sauvegardes,
             sauvegardes::lister_sauvegardes,
             sauvegardes::montrer_sauvegardes,

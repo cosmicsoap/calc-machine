@@ -1,5 +1,12 @@
 ## 1er janvier 2027
 
+- **Fichier > Imprimer…** (⌘P) imprime directement, avec les mêmes réglages que l'export en PDF, qui passe à ⇧⌘P.
+- **Fichier > Renommer…**, ou un clic sur le nom du classeur, renomme son fichier et garde ses versions. **Afficher dans le Finder** ouvre son dossier.
+- **Coller sans mise en forme** (⇧⌘V) ne colle que les valeurs, et **Insertion > Date du jour** (⌘;) écrit la date d'aujourd'hui.
+- Le menu **Affichage** a le **zoom** (⌘+, ⌘-, ⌘0) et le **plein écran**.
+- **Joindre un fichier à une cellule** : **Insertion > Joindre un fichier…**, ou glissez le fichier sur la cellule. Un trombone la marque, et un clic dessus ouvre le fichier en consultation.
+- **L'original a été modifié** : Calc machine retient d'où vient un fichier joint, le signale s'il a changé et propose de mettre à jour la copie. L'original n'est jamais modifié.
+- Un **fichier joint** s'ouvre en consultation seule, pour ne pas croire y enregistrer des changements. **Enregistrer une copie…** en donne une version modifiable.
 - Sur **Mac**, un fichier glissé sur une table se joint bien à la ligne survolée : la correction précédente ne suffisait pas.
 - **Fichier > Fichiers récents** liste les derniers fichiers ouverts, avec leur dossier.
 - **Fichiers joints** : un clic sur le nom d'un fichier l'ouvre, et une case vide propose **+ Joindre** au survol. Le clic droit permet d'en ajouter ou d'en retirer.

@@ -158,7 +158,9 @@ const SURS: &[&str] = &[
     "avi", "zip", "calc", "ics", "vcf", "eml",
 ];
 
-/// Copie une pièce sous son vrai nom, pour l'ouvrir avec un autre logiciel.
+/// Copie une pièce sous son vrai nom, pour l'ouvrir avec un autre logiciel. La
+/// copie est en lecture seule : ce qu'on y changerait n'irait pas dans le
+/// classeur, le logiciel doit donc le dire au lieu de l'enregistrer.
 pub fn preparer(dossier: &Path, id: &str, nom: &str, contenu: &[u8]) -> Result<PathBuf, Erreur> {
     let nom = Path::new(nom)
         .file_name()
@@ -177,8 +179,30 @@ pub fn preparer(dossier: &Path, id: &str, nom: &str, contenu: &[u8]) -> Result<P
     let dossier = dossier.join(&id[..DEBUT.len() + 12]);
     std::fs::create_dir_all(&dossier)?;
     let chemin = dossier.join(nom);
+    if std::fs::read(&chemin).is_ok_and(|deja| deja == contenu) {
+        verrouiller(&chemin, true)?;
+        return Ok(chemin);
+    }
+    if chemin.exists() {
+        // Windows n'efface pas un fichier en lecture seule.
+        verrouiller(&chemin, false)?;
+        std::fs::remove_file(&chemin)?;
+    }
     std::fs::write(&chemin, contenu)?;
+    verrouiller(&chemin, true)?;
     Ok(chemin)
+}
+
+fn verrouiller(chemin: &Path, oui: bool) -> std::io::Result<()> {
+    let mut droits = std::fs::metadata(chemin)?.permissions();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        droits.set_mode(if oui { 0o400 } else { 0o600 });
+    }
+    #[cfg(not(unix))]
+    droits.set_readonly(oui);
+    std::fs::set_permissions(chemin, droits)
 }
 
 #[cfg(test)]
@@ -192,13 +216,20 @@ mod tests {
         let mut m = Model::new_empty("essai", "fr", "UTC", "fr").unwrap();
         // Les réglages sont coupés en morceaux, ici au milieu de l'empreinte.
         let (a, b) = id.split_at(20);
+        ajouter_regle(
+            &mut m,
+            format!("=ET(FAUX;\"cm.table\";\"{{\"\"a.pdf\"\":\"\"{a}\";\"{b}\"\"}}\")"),
+        );
+        m.to_bytes()
+    }
+
+    fn ajouter_regle(m: &mut Model, formula: String) {
         let regle = CfRuleInput::Formula {
-            formula: format!("=ET(FAUX;\"cm.table\";\"{{\"\"a.pdf\"\":\"\"{a}\";\"{b}\"\"}}\")"),
+            formula,
             format: Default::default(),
             stop_if_true: false,
         };
         m.add_conditional_formatting(0, "A1", regle).unwrap();
-        m.to_bytes()
     }
 
     #[test]
@@ -226,11 +257,34 @@ mod tests {
     }
 
     #[test]
+    fn garde_les_fichiers_des_cellules() {
+        let d = dossier("cellules");
+        let (magasin, f) = (d.join("magasin"), d.join("a.calc"));
+        std::fs::write(d.join("a.pdf"), "contenu").unwrap();
+        let id = ajouter(&magasin, &d.join("a.pdf")).unwrap();
+        let mut m = Model::new_empty("essai", "fr", "UTC", "fr").unwrap();
+        ajouter_regle(
+            &mut m,
+            format!("=ET(FAUX;\"cm.fichier\";\"[{{\"\"id\"\":\"\"{id}\"\",\"\"nom\"\":\"\"a.pdf\"\"}}]\")"),
+        );
+        crate::enregistrer_avec(&f, &m.to_bytes(), Some(&magasin)).unwrap();
+        assert_eq!(lire(None, &f, &id).unwrap(), b"contenu");
+    }
+
+    #[test]
     fn n_ouvre_que_des_documents() {
         let d = dossier("ouvrir");
         let id = nommer(b"x");
         let p = preparer(&d, &id, "../../devis été.PDF", b"x").unwrap();
         assert!(p.starts_with(&d) && p.ends_with("devis été.PDF"));
+        // En lecture seule, même rouverte ou remise en état.
+        let verrou = || std::fs::metadata(&p).unwrap().permissions().readonly();
+        assert!(verrou());
+        preparer(&d, &id, "devis été.PDF", b"x").unwrap();
+        verrouiller(&p, false).unwrap();
+        std::fs::write(&p, b"change").unwrap();
+        preparer(&d, &id, "devis été.PDF", b"x").unwrap();
+        assert!(verrou() && std::fs::read(&p).unwrap() == b"x");
         for nom in ["a.exe", "a.command", "a.html", "sans extension", ".."] {
             assert!(preparer(&d, &id, nom, b"x").is_err(), "{nom}");
         }

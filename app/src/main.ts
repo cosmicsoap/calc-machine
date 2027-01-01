@@ -56,6 +56,11 @@ import { createBoard, isBoard, newBlock, saveBlock, withBoardsWritten } from "./
 import { askBlock } from "./bord/fenetre";
 import { BoardView } from "./bord/vue";
 import { nameVersion } from "./sauvegardes";
+import { changedOriginal, checkOriginals } from "./originaux";
+import { filesAt, readJoints, setFiles } from "./joints";
+import { JointTip, type JointCell } from "./feuilles/joint";
+import { fillPaper } from "./feuilles/papier";
+import { plainValues } from "./valeurs";
 import { clearRecents, forgetRecent, recentFiles, splitPath } from "./recents";
 import { change as groupChange, readTables, tableFromRange } from "./tables";
 import { parseShown } from "./graphiques";
@@ -101,9 +106,15 @@ const grid: Grid = new Grid($("grid"), {
     if (link && open) followLink(link);
     else linkTip.hover(editor.editing ? null : link);
   },
+  onJoint: (cell, open) => {
+    if (cell && open && cell.files.length === 1) consult(cell.files[0]);
+    else if (cell && open) jointTip.show(cell);
+    else jointTip.hover(editor.editing ? null : cell);
+  },
   onPoint: (range, done) => editor.point(range, done),
   onScroll: () => {
     linkTip.hide();
+    jointTip.hide();
     noteTip.hide();
     editor.place();
   },
@@ -116,6 +127,14 @@ const editor: Editor = new Editor(grid, $("formula"), $("name-box"), book, (text
 editor.names = { of: (range) => nameOf(readNames(book()), grid.sheet, range), go: fromNameBox };
 const noteTip = new NoteTip(grid);
 const linkTip = new LinkTip(grid, { open: followLink, edit: (link) => void editLink(link), remove: removeLink });
+const consult = (file: files.Attachment) => void files.openAttachment(docs.activeDoc().path, file).catch(showError);
+const saveCopy = (file: files.Attachment) => void files.saveAttachment(docs.activeDoc().path, file).catch(showError);
+const jointTip = new JointTip(grid, {
+  open: consult,
+  save: saveCopy,
+  renew: (cell, file) => void renewJoint(cell, file),
+  remove: ({ row, column }, file) => grid.change(() => setFiles(book(), grid.sheet, row, column, filesAt(book(), grid.sheet, row, column).filter((f) => f.nom !== file.nom))),
+});
 const panel = new SheetPanel($("sheet-list"), {
   book,
   leave: () => editor.commit(),
@@ -138,6 +157,24 @@ const finder: FindBar = new FindBar(grid, book, {
   toGrid: () => editor.focus(),
 });
 
+/** Propose de remplacer une copie jointe par son original. Renvoie la nouvelle. */
+async function renewCopy({ id, nom }: files.Attachment): Promise<string | null> {
+  const original = changedOriginal(id);
+  if (!original) return null;
+  const when = new Date(original.quand).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" });
+  const p = (text: string, className = "") => Object.assign(document.createElement("p"), { textContent: text, className });
+  const body = [p(`« ${nom} » a changé depuis que vous l'avez joint. L'original date du ${when} :`), p(original.chemin, "original-path"), p("La copie du classeur sera remplacée. L'original n'est jamais modifié.")];
+  if ((await ask("L'original a été modifié", body, [["", "Plus tard"], ["ok", "Mettre à jour la copie"]])) !== "ok") return null;
+  try {
+    const copy = await files.recopyOriginal(id);
+    if (copy.id !== id) return copy.id;
+    await ask("Copie déjà à jour", "L'original a été enregistré de nouveau, mais son contenu est le même.", [["", "Fermer"]]);
+  } catch (error) {
+    showError(error);
+  }
+  return null;
+}
+
 /** Affichée à la place de la grille quand la feuille est une table. */
 const tableView: TableView = new TableView($("table-view"), {
   book,
@@ -156,8 +193,9 @@ const tableView: TableView = new TableView($("table-view"), {
         return [];
       }
     },
-    open: (file) => void files.openAttachment(docs.activeDoc().path, file).catch(showError),
-    save: (file) => void files.saveAttachment(docs.activeDoc().path, file).catch(showError),
+    open: consult,
+    save: saveCopy,
+    renew: renewCopy,
   },
   openSource: async () => {
     const path = await files.askOpen();
@@ -192,11 +230,20 @@ const boardView: BoardView = new BoardView($("board-view"), {
 const special = () => (boardView.shown ? boardView : tableView.shown ? tableView : null);
 
 /** Affiche le classeur et la feuille ouverts. */
+let checked = "";
+
 function refresh() {
   grid.show(book(), docs.activeDoc().zoom);
   const before = special();
   tableView.show();
   boardView.show();
+  // Une fois par feuille affichée, pas à chaque modification.
+  const key = `${docs.activeDoc().id}/${grid.sheet}`;
+  if (key !== checked) {
+    checked = key;
+    jointTip.hide();
+    if (grid.joints.length) void recheckOriginals();
+  }
   editor.elsewhere = special();
   $("chart-tip").hidden = true;
   // Le clavier suit ce qui est affiché.
@@ -322,6 +369,24 @@ async function saveNow() {
   if (doc.state === "error") showError(doc.error);
 }
 
+const revealLabel = isMac ? "Afficher dans le Finder" : isLinux ? "Afficher dans le dossier" : "Afficher dans l'Explorateur";
+
+/** Renomme le fichier du classeur, avec ses versions. Un brouillon n'a pas
+    encore de fichier à lui : l'enregistrer lui donne un nom. */
+async function renameDoc() {
+  if (guide.shown || document.querySelector("dialog[open]") || !editor.commit()) return;
+  const doc = docs.activeDoc();
+  if (doc.draft) return void saveAs();
+  const form = Object.assign(document.createElement("div"), { className: "list-form" });
+  form.innerHTML = '<label><span>Nouveau nom</span><input id="new-name" type="text" maxlength="200" spellcheck="false" autocomplete="off"></label>';
+  const field = form.querySelector("input")!;
+  field.value = doc.name;
+  const answer = ask("Renommer le classeur", [form], [["", "Annuler"], ["ok", "Renommer"]]);
+  field.select();
+  if ((await answer) !== "ok" || field.value.trim() === doc.name) return;
+  await docs.rename(doc, field.value).catch(showError);
+}
+
 async function saveAs(): Promise<boolean> {
   if (!editor.commit()) return false;
   const doc = docs.activeDoc();
@@ -348,11 +413,10 @@ async function exportExcel() {
     // Rouvert ici, ce fichier n'aurait plus ses tables : mieux vaut le savoir avant.
     const tables = readTables(doc.workbook);
     const boards = doc.workbook.getWorksheetsProperties().some((_, i) => isBoard(doc.workbook, i));
-    if (tables.length || boards) {
-      const attached = tables.some((t) => t.columns.some((c) => c.type === "fichiers"));
-      const plain = [tables.length && "les tables", boards && "les tableaux de bord"].filter(Boolean).join(" et ");
-      body.push(p(`Dans ce fichier, ${plain} deviennent de simples feuilles${attached ? ", et les fichiers joints n'y sont que des noms" : ""}. Pour continuer à travailler, gardez votre classeur Calc machine.`));
-    }
+    const attached = tables.some((t) => t.columns.some((c) => c.type === "fichiers")) || doc.workbook.getWorksheetsProperties().some((_, i) => readJoints(doc.workbook, i).length);
+    const plain = [tables.length && "les tables", boards && "les tableaux de bord"].filter(Boolean).join(" et ");
+    const lost = [plain && `${plain} deviennent de simples feuilles`, attached && "les fichiers joints ne sont que des noms"].filter(Boolean).join(", et ");
+    if (lost) body.push(p(`Dans ce fichier, ${lost}. Pour continuer à travailler, gardez votre classeur Calc machine.`));
     await ask("Fichier Excel enregistré", body, [["", "Fermer"]]);
   } catch (error) {
     showError(error);
@@ -370,6 +434,22 @@ async function exportCsv() {
   try {
     await files.writeCsv(path, withBoardsWritten(book()).toBytes(), sheet, choice.separator, choice.shown);
     await ask("Fichier CSV enregistré", `La feuille « ${name} » est copiée dans « ${files.baseName(path)}.csv ».`, [["", "Fermer"]]);
+  } catch (error) {
+    showError(error);
+  }
+}
+
+/** Ouvre la fenêtre d'impression du système. */
+async function printDoc() {
+  if (!editor.commit()) return;
+  const choice = await askPdfOptions(ask, book(), grid.sheet, grid.selection, true);
+  if (!choice) return;
+  try {
+    const pages = layOut(withBoardsWritten(book()), docs.activeDoc().name, choice.jobs, choice.options);
+    if (!pages) return showError("Il n'y a rien à imprimer : la feuille est vide.");
+    if (await files.printPages(pages)) return;
+    fillPaper(pages);
+    await files.printWindow();
   } catch (error) {
     showError(error);
   }
@@ -856,6 +936,47 @@ async function editNote() {
   if (next !== null && next !== text) grid.change(() => setNote(book(), sheet, row, column, next));
 }
 
+/** Joint des fichiers à une cellule, à la suite de ceux qu'elle a déjà. */
+function joinTo(sheet: number, row: number, column: number, added: files.Attachment[]) {
+  const kept = filesAt(book(), sheet, row, column);
+  for (const { id, nom } of added) {
+    const base = nom.replace(/[,\s]+/g, " ").trim() || "Fichier";
+    const [, stem, end] = /^(.*?)(\.[^.]*)?$/.exec(base)!;
+    let name = base;
+    for (let n = 2; kept.some((f) => f.nom === name && f.id !== id); n++) name = `${stem} ${n}${end ?? ""}`;
+    if (!kept.some((f) => f.nom === name)) kept.push({ id, nom: name });
+  }
+  grid.change(() => setFiles(book(), sheet, row, column, kept));
+  void recheckOriginals();
+}
+
+async function joinFiles() {
+  if (!editor.commit()) return;
+  const { sheet, cursor } = grid;
+  const from = docs.activeDoc();
+  const { row, column } = grid.mergedAt(cursor.row, cursor.column) ?? cursor;
+  try {
+    const added = await files.join();
+    if (added.length && docs.activeDoc() === from && grid.sheet === sheet) joinTo(sheet, row, column, added);
+  } catch (error) {
+    showError(error);
+  }
+}
+
+async function renewJoint({ row, column }: JointCell, file: files.Attachment) {
+  const { sheet } = grid;
+  const from = docs.activeDoc();
+  const id = await renewCopy(file);
+  if (id && docs.activeDoc() === from && grid.sheet === sheet) grid.change(() => setFiles(book(), sheet, row, column, filesAt(book(), sheet, row, column).map((f) => (f.nom === file.nom && f.id === file.id ? { ...f, id } : f))));
+  void recheckOriginals();
+}
+
+/** Cherche les fichiers joints affichés dont l'original a changé. */
+async function recheckOriginals() {
+  if (tableView.shown) return tableView.recheck();
+  if (await checkOriginals(grid.joints.flatMap((j) => j.files.map((f) => f.id)))) grid.draw();
+}
+
 /** Texte de la case des noms : des cellules, un nom, ou un nouveau nom pour la sélection. */
 function fromNameBox(text: string) {
   const at = parseSource(book(), grid.sheet, text) ?? findName(book(), grid.sheet, text)?.target;
@@ -1293,6 +1414,8 @@ let clip: {
   version: number;
   lists: ReturnType<typeof copyLists>;
   data: ReturnType<ReturnType<typeof book>["copyToClipboard"]>;
+  /** Les valeurs seules, lues au premier « Coller sans mise en forme ». */
+  plain?: string;
 } | null = null;
 
 function copy(cut: boolean): string {
@@ -1307,8 +1430,15 @@ function copy(cut: boolean): string {
 
 const sameText = (a: string, b: string) => a.replace(/\r\n?/g, "\n").trimEnd() === b.replace(/\r\n?/g, "\n").trimEnd();
 
-function paste(text: string) {
-  const own = clip && sameText(clip.text, text) ? clip : null;
+function paste(text: string, plain = false) {
+  let own = clip && sameText(clip.text, text) ? clip : null;
+  if (own && plain) {
+    // Classeur modifié ou fermé depuis : il reste le texte copié.
+    const same = docs.docs.includes(own.doc) && own.doc.version === own.version;
+    if (same) own.plain ??= plainValues(own.doc.workbook, own.sheet, own.data.range[0], own.data.range[1], own.text);
+    text = own.plain ?? text;
+    own = null;
+  }
   const selection = grid.selection;
   grid.change(() => {
     if (own) {
@@ -1352,11 +1482,11 @@ function copyFromMenu(cut: boolean) {
   document.execCommand(cut ? "cut" : "copy");
 }
 
-async function pasteFromMenu() {
+async function pasteFromMenu(plain = false) {
   editor.focus();
   const text = await navigator.clipboard.readText().catch(() => null);
-  if (text !== null) paste(text);
-  else if (clip) paste(clip.text);
+  if (text !== null) paste(text, plain);
+  else if (clip) paste(clip.text, plain);
 }
 
 // --- Menus --------------------------------------------------------------------------------------
@@ -1398,6 +1528,7 @@ const clipboardItems = (): MenuItem[] => [
   { label: "Couper", shortcut: "⌘X", action: () => copyFromMenu(true) },
   { label: "Copier", shortcut: "⌘C", action: () => copyFromMenu(false) },
   { label: "Coller", shortcut: "⌘V", action: () => void pasteFromMenu() },
+  { label: "Coller sans mise en forme", shortcut: "⇧⌘V", action: () => void pasteFromMenu(true) },
 ];
 
 function gridMenu(event: MouseEvent, hit: Hit) {
@@ -1416,7 +1547,7 @@ function gridMenu(event: MouseEvent, hit: Hit) {
     );
   } else if (hit.kind === "chart") {
     items.push({ label: "Modifier le graphique…", action: () => void editChart() }, { label: "Supprimer le graphique", shortcut: "⌫", action: () => removeChart() });
-  } else items.push(...rowItems(), SEP, ...columnItems(), SEP, ...linkItems(), noteItem(), checkboxItem(), { label: "Couleurs automatiques…", action: () => void editColors() }, { label: "Effacer le contenu", shortcut: "⌫", action: () => editor.clear() });
+  } else items.push(...rowItems(), SEP, ...columnItems(), SEP, ...linkItems(), noteItem(), joinItem(), checkboxItem(), { label: "Couleurs automatiques…", action: () => void editColors() }, { label: "Effacer le contenu", shortcut: "⌫", action: () => editor.clear() });
   // Point d'ancrage à l'endroit du clic.
   const anchor = document.createElement("span");
   anchor.style.cssText = `position:fixed;left:${event.clientX}px;top:${event.clientY}px;`;
@@ -1432,11 +1563,47 @@ const setZoom = (zoom: number) => {
   updateToolbar();
 };
 
+const ZOOM_STEPS = [...$<HTMLSelectElement>("zoom").options].map((o) => Number(o.value));
+
+/** Un cran de plus ou de moins, ou la taille réelle. */
+function stepZoom(direction: 1 | -1 | 0) {
+  const { zoom } = docs.activeDoc();
+  const next = direction === 0 ? 1 : direction > 0 ? ZOOM_STEPS.find((z) => z > zoom) : [...ZOOM_STEPS].reverse().find((z) => z < zoom);
+  if (next && next !== zoom) setZoom(next);
+}
+
+const zoomItems = (): MenuItem[] => {
+  const { zoom } = docs.activeDoc();
+  return [
+    { label: "Zoom avant", shortcut: "⌘+", disabled: zoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1], action: () => stepZoom(1) },
+    { label: "Zoom arrière", shortcut: "⌘-", disabled: zoom <= ZOOM_STEPS[0], action: () => stepZoom(-1) },
+    { label: "Taille réelle", shortcut: "⌘0", action: () => stepZoom(0) },
+    SEP,
+    ...ZOOM_STEPS.map((z) => ({ label: `${z * 100} %`, checked: z === zoom, action: () => setZoom(z) })),
+  ];
+};
+
+/** Écrit la date du jour, qui ne changera plus, dans la cellule active. */
+function insertDate() {
+  if (!editor.commit()) return;
+  const today = new Date().toLocaleDateString("fr-FR");
+  if (tableView.shown) return tableView.writeDate(today);
+  const { sheet, cursor } = grid;
+  const { row, column } = grid.mergedAt(cursor.row, cursor.column) ?? cursor;
+  grid.change(() => {
+    book().setUserInput(sheet, row, column, today);
+    grid.widenNumbers(grid.selection);
+  });
+}
+
+const dateItem = (): MenuItem => ({ label: "Date du jour", shortcut: "⌘;", disabled: tableView.shown && !tableView.takesDate, action: insertDate });
+
 function showPanel(on: boolean) {
   $("side-panel").hidden = !on;
   $("panel-show").hidden = on;
 }
 
+const joinItem = (): MenuItem => ({ label: "Joindre un fichier…", action: () => void joinFiles() });
 const noteItem = (): MenuItem => ({ label: grid.noteAt(grid.cursor.row, grid.cursor.column) ? "Modifier la note…" : "Note…", shortcut: "⇧F2", action: () => void editNote() });
 const checkboxItem = (): MenuItem => ({ label: "Cases à cocher", checked: grid.listAt(grid.cursor.row, grid.cursor.column)?.check?.kind === "case", action: toggleCheckboxes });
 
@@ -1469,9 +1636,13 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       SEP,
       { label: "Enregistrer", shortcut: "⌘S", action: () => void saveNow() },
       { label: "Enregistrer sous…", shortcut: "⇧⌘S", action: () => void saveAs() },
+      { label: "Renommer…", action: () => void renameDoc() },
+      { label: revealLabel, disabled: docs.activeDoc().draft, action: () => void files.reveal(docs.activeDoc().path).catch(showError) },
       { label: "Exporter en Excel (.xlsx)…", action: () => void exportExcel() },
-      { label: "Exporter en PDF…", shortcut: "⌘P", action: () => void exportPdf() },
+      { label: "Exporter en PDF…", shortcut: "⇧⌘P", action: () => void exportPdf() },
       { label: "Exporter la feuille en CSV…", action: () => void exportCsv() },
+      SEP,
+      { label: "Imprimer…", shortcut: "⌘P", action: () => void printDoc() },
       SEP,
       { label: "Historique des versions…", action: () => void openHistory() },
       { label: "Sauvegardes de sécurité…", action: () => void openBackups() },
@@ -1518,6 +1689,12 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
         },
         SEP,
         {
+          label: "Zoom",
+          submenu: zoomItems(),
+        },
+        { label: "Plein écran", shortcut: isMac ? "⌃⌘F" : "F11", checked: fullscreen, action: () => void toggleFullscreen() },
+        SEP,
+        {
           label: "Thème",
           submenu: [
             ...THEME_LABELS.map(([value, label]) => ({
@@ -1545,8 +1722,10 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       { label: "Graphique…", action: () => void newChart() },
       { label: "Tableau croisé…", action: () => void newPivot() },
       { label: "Somme", action: sum },
+      dateItem(),
       ...linkItems().slice(-1),
       noteItem(),
+      joinItem(),
       { label: "Liste déroulante…", action: () => void editList() },
       checkboxItem(),
     ],
@@ -1621,12 +1800,12 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
 ];
 
 /** Actions utiles quand le guide est affiché à la place de la grille. */
-const WITH_GUIDE = ["Nouveau classeur", "Ouvrir…", "Fermer le classeur", "Feuilles du classeur", "Thème"];
+const WITH_GUIDE = ["Nouveau classeur", "Ouvrir…", "Fermer le classeur", "Feuilles du classeur", "Plein écran", "Thème"];
 const withGuide = (items: MenuItem[]) =>
   items.map((item) => (item.separator || WITH_GUIDE.includes(item.label ?? "") ? item : { ...item, submenu: undefined, disabled: true }));
 
 /** Menus d'une table ou d'un tableau de bord : les siens, et ce qui vaut pour tout le classeur. */
-const WITH_TABLE = ["Feuilles du classeur", "Thème", "Annuler", "Rétablir", "Feuille", "Table", "Tableau de bord", "Tableau croisé…"];
+const WITH_TABLE = ["Feuilles du classeur", "Plein écran", "Thème", "Annuler", "Rétablir", "Feuille", "Table", "Tableau de bord", "Tableau croisé…"];
 function tableMenu(view: { menus: (name: string) => MenuItem[] | null }, label: string, items: MenuItem[]): MenuItem[] {
   const own = view.menus(label);
   if (!own && label !== "Affichage") return items;
@@ -1634,6 +1813,7 @@ function tableMenu(view: { menus: (name: string) => MenuItem[] | null }, label: 
   const shared = items.filter((item) => WITH_TABLE.includes(item.label ?? "") && !has(item));
   // Un menu vide ne s'ouvrirait pas.
   if (own && !own.length && !shared.length) return [{ label: "Rien à régler ici", disabled: true }];
+  if (label === "Insertion" && view === tableView) own!.push(dateItem());
   return own && shared.length ? (label === "Insertion" ? [...own, SEP, ...shared] : [...shared, ...(own.length ? [SEP, ...own] : [])]) : (own ?? shared);
 }
 
@@ -1716,6 +1896,12 @@ for (const [id, path] of [["text-color", "font.color"], ["fill-color", "fill.col
   });
 }
 $("doc-new").addEventListener("click", newDoc);
+$("file-name").addEventListener("click", () => void renameDoc());
+$("file-name").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  e.preventDefault();
+  void renameDoc();
+});
 $("sheet-add").addEventListener("click", () =>
   popup($("sheet-add"), [
     { label: "Feuille", detail: "Une page libre, pour écrire et calculer où vous voulez", action: () => panel.add() },
@@ -1734,7 +1920,18 @@ let taken = { key: "", time: 0 };
 document.addEventListener("keydown", (e) => {
   const main = isMac ? e.metaKey : e.ctrlKey;
   if (!main || e.altKey || document.querySelector("dialog[open]")) return;
+  // ⌃⌘F, pris par le menu du Mac : plein écran, pas la recherche.
+  if (isMac && e.ctrlKey) return;
   const key = e.key.toLowerCase();
+  // « 0 » se reconnaît à sa place (« à » sur un clavier français), « = » est la
+  // touche « + » sans Maj.
+  const step = key === "+" || key === "=" ? 1 : key === "-" ? -1 : !e.shiftKey && /^(Digit|Numpad)0$/.test(e.code) ? 0 : null;
+  if (step !== null) {
+    e.preventDefault();
+    closeMenus();
+    if (!guide.shown && !special() && editor.commit()) stepZoom(step);
+    return;
+  }
   const inOther = e.target instanceof HTMLElement && e.target.matches("[contenteditable], input, select");
   const everywhere: Record<string, () => void> = {
     n: newDoc,
@@ -1747,7 +1944,7 @@ document.addEventListener("keydown", (e) => {
   };
   if (guide.shown) delete everywhere.s;
   // Sans quoi le navigateur imprimerait la fenêtre.
-  everywhere.p = () => (guide.shown ? undefined : void exportPdf());
+  everywhere.p = () => (guide.shown ? undefined : void (e.shiftKey ? exportPdf() : printDoc()));
   if (!guide.shown) everywhere.f = () => (boardView.shown ? undefined : tableView.shown ? tableView.focusSearch() : void (editor.commit() && finder.open()));
   const inGrid: Record<string, () => void> = {
     z: () => undo(e.shiftKey),
@@ -1760,14 +1957,35 @@ document.addEventListener("keydown", (e) => {
     k: () => void editLink(),
   };
   if (e.shiftKey) inGrid.l = toggleFilter;
+  if (e.shiftKey) inGrid.v = () => void pasteFromMenu(true);
   if (special()) for (const k of Object.keys(inGrid)) if (k !== "z" && k !== "y") delete inGrid[k];
+  // Dans une table, coller ne reprend jamais la mise en forme.
+  if (tableView.shown && e.shiftKey) inGrid.v = () => void tableView.pasteFromMenu();
   let action = everywhere[key];
   if (!action && !editor.editing && !inOther && !guide.shown) action = key === "x" && e.shiftKey && !special() ? () => toggle("font.strike") : inGrid[key];
+  if (key === ";" && !editor.editing && !inOther && !guide.shown && (!special() || tableView.takesDate)) action = insertDate;
   if (!action) return;
   e.preventDefault();
   if (e.isTrusted) taken = { key, time: Date.now() };
   closeMenus();
   action();
+});
+
+let fullscreen = false;
+const readFullscreen = async () => {
+  fullscreen = await getCurrentWindow().isFullscreen().catch(() => false);
+};
+async function toggleFullscreen() {
+  await readFullscreen();
+  await getCurrentWindow().setFullscreen(!fullscreen).catch(showError);
+  await readFullscreen();
+}
+// Aussi après une sortie demandée au système.
+window.addEventListener("resize", () => void readFullscreen());
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "F11" || isMac) return;
+  e.preventDefault();
+  void toggleFullscreen();
 });
 
 document.addEventListener("keydown", (e) => {
@@ -1806,25 +2024,48 @@ const dropPoint = ({ x, y }: { x: number; y: number }): [number, number] => {
   const scale = isLinux ? 1 : devicePixelRatio;
   return [x / scale, y / scale];
 };
-const dropTarget = (at: { x: number; y: number }) => (document.querySelector("dialog[open]") || guide.shown ? null : tableView.fileTarget(...dropPoint(at)));
+/** Où joindre un fichier déposé : ligne d'une table, ou cellule d'une feuille. */
+function dropTarget(at: { x: number; y: number }) {
+  if (document.querySelector("dialog[open]") || guide.shown) return null;
+  const [x, y] = dropPoint(at);
+  if (tableView.shown) return tableView.fileTarget(x, y);
+  return special() ? null : grid.fileTarget(x, y);
+}
 
 async function dropped(paths: string[], at: { x: number; y: number }) {
   if (!paths.length || document.querySelector("dialog[open]") || !editor.commit()) return;
   // Repérée après la saisie en cours, qui a pu ajouter ou trier des lignes.
   const target = dropTarget(at);
   const from = { doc: docs.activeDoc(), sheet: book().getSelectedSheet() };
+  const inTable = tableView.shown;
+  const open = async () => {
+    for (const path of paths) await openPath(path);
+  };
   try {
-    if (target) {
-      const joined = await files.joinPaths(paths);
-      // La copie d'un gros fichier laisse le temps de changer de feuille.
-      if (docs.activeDoc() !== from.doc || book().getSelectedSheet() !== from.sheet) return showError("Les fichiers n'ont pas été joints : la table n'est plus affichée.");
-      tableView.attach(target.column, target.row, joined);
-    } else if (paths.every(files.canOpen)) for (const path of paths) await openPath(path);
-    else showError("Pour joindre un fichier, déposez-le dans une colonne « Fichiers joints » d'une table. Un classeur déposé ailleurs s'ouvre.");
+    if (!target) {
+      if (paths.every(files.canOpen)) return await open();
+      return showError("Pour joindre un fichier, déposez-le sur une cellule, ou dans une table sur une colonne « Fichiers joints ». Un classeur déposé ailleurs s'ouvre.");
+    }
+    if (!inTable && paths.every(files.canOpen)) {
+      const cell = rangeName({ r1: target.row, c1: target.column, r2: target.row, c2: target.column });
+      const answer = await ask(paths.length > 1 ? "Ouvrir ou joindre ces fichiers ?" : `Ouvrir ou joindre « ${splitPath(paths[0]).name} » ?`, `L'ouvrir l'affiche dans un nouvel onglet. Le joindre en garde une copie dans la cellule ${cell}, à consulter.`, [
+        ...(paths.every((p) => /\.txt$/i.test(p)) ? [["open", "Ouvrir"], ["join", `Joindre à ${cell}`]] : [["join", `Joindre à ${cell}`], ["open", "Ouvrir"]]) as [string, string][],
+      ]);
+      if (answer === "open") return await open();
+      if (answer !== "join") return;
+    }
+    const joined = await files.joinPaths(paths);
+    // La copie d'un gros fichier laisse le temps de changer de feuille.
+    if (docs.activeDoc() !== from.doc || book().getSelectedSheet() !== from.sheet) return showError("Les fichiers n'ont pas été joints : la feuille n'est plus affichée.");
+    if (inTable) tableView.attach(target.column, target.row, joined);
+    else joinTo(from.sheet, target.row, target.column, joined);
   } catch (error) {
     showError(error);
   }
 }
+
+// On revient peut-être du logiciel où l'original a été modifié.
+window.addEventListener("focus", () => void recheckOriginals());
 
 void getCurrentWebview().onDragDropEvent(({ payload }) => {
   if (payload.type === "enter") void measureTitleBar();

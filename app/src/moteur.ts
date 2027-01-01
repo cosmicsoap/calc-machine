@@ -141,3 +141,17 @@ export function changeDecimals(format: string, by: 1 | -1): string {
     return whole + (count ? `.${"0".repeat(count)}` : "");
   });
 }
+
+/** Ce qui reste d'une plage quand on en retire une autre. */
+export function subtract(a: Range, b: Range): Range[] {
+  if (b.r1 > a.r2 || b.r2 < a.r1 || b.c1 > a.c2 || b.c2 < a.c1) return [a];
+  const r1 = Math.max(a.r1, b.r1);
+  const r2 = Math.min(a.r2, b.r2);
+  const parts = [
+    { ...a, r2: r1 - 1 },
+    { ...a, r1: r2 + 1 },
+    { r1, r2, c1: a.c1, c2: b.c1 - 1 },
+    { r1, r2, c1: b.c2 + 1, c2: a.c2 },
+  ];
+  return parts.filter((p) => p.r1 <= p.r2 && p.c1 <= p.c2);
+}

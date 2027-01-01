@@ -29,6 +29,14 @@ Les raccourcis sont écrits pour Mac (⌘). Sur Windows et Linux, utilisez **Ctr
 
 Tirez le petit carré en bas à droite de la sélection. Les formules s'adaptent à leur nouvelle place, et une suite comme 1, 2, 3 continue.
 
+### Coller sans mise en forme
+
+**Édition > Coller sans mise en forme** (⇧⌘V) ne garde que les valeurs copiées : les couleurs et le style de la cellule d'arrivée ne changent pas, et une formule est remplacée par son résultat.
+
+### Date du jour
+
+**Insertion > Date du jour** (⌘;) écrit la date d'aujourd'hui dans la cellule, et elle ne changera plus. Pour une date toujours à jour, écrivez `=AUJOURDHUI()`.
+
 ### Lignes et colonnes
 
 - Tirez le bord d'un en-tête pour changer une largeur ou une hauteur. Un **double-clic** sur ce bord l'ajuste au contenu.
@@ -38,6 +46,10 @@ Tirez le petit carré en bas à droite de la sélection. Les formules s'adaptent
 ### Notes
 
 **Insertion > Note…** (⇧F2), ou un clic droit sur la cellule, y accroche une note sans changer son contenu. Un petit coin orange la signale, et elle s'affiche au survol de la cellule. Elle suit sa ligne quand vous triez. Les notes et les commentaires des fichiers Excel sont repris, et gardés à l'export comme des notes.
+
+### Fichiers joints à une cellule
+
+**Insertion > Joindre un fichier…**, ou un fichier glissé sur une cellule, y range une copie : un contrat, une photo, un PDF. Un **trombone** marque la cellule. Cliquez dessus pour consulter le fichier, ou survolez la cellule pour en enregistrer une copie ou le retirer. Le trombone devient orange quand l'original a changé, et la bulle propose alors de **mettre à jour la copie**. Le reste marche comme les fichiers joints d'une table.
 
 ## Formules
 
@@ -166,7 +178,9 @@ Le type **Liens vers plusieurs lignes** en accepte autant que voulu : les partic
 
 ### Fichiers joints
 
-Une colonne de type **Fichiers joints** garde des documents avec la ligne : un contrat, une photo. Glissez un fichier sur la ligne pour le joindre, ou cliquez sur **+ Joindre**, qui apparaît dans une case vide au survol. Un clic sur le nom d'un fichier l'ouvre avec votre logiciel habituel. Un clic droit, ou Entrée, permet d'en ajouter d'autres, d'en enregistrer une copie ou de les retirer. Ils sont copiés dans le classeur, qui grossit d'autant : 50 Mo au plus par fichier. L'export Excel ou CSV n'en garde que les noms.
+Une colonne de type **Fichiers joints** garde des documents avec la ligne : un contrat, une photo. Glissez un fichier sur la ligne pour le joindre, ou cliquez sur **+ Joindre**, qui apparaît dans une case vide au survol. Un clic sur le nom d'un fichier l'ouvre avec votre logiciel habituel, **en consultation seule** : c'est une copie verrouillée, ni l'original ni le classeur ne risquent d'être modifiés par erreur. Pour travailler dessus, enregistrez-en une copie.
+
+Calc machine retient, sur votre ordinateur seulement, d'où vient le fichier. Si l'original change ensuite, un **↻** apparaît à côté de son nom : cliquez dessus pour **mettre à jour la copie**. Tout va dans un seul sens, l'original n'est jamais modifié. Si l'original est déplacé, ou si vous ouvrez le classeur sur un autre ordinateur, vous gardez la copie. Un fichier joint avec une version plus ancienne de Calc machine doit être joint de nouveau pour être suivi. Un clic droit, ou Entrée, permet d'en ajouter d'autres, d'en enregistrer une copie ou de les retirer. Ils sont copiés dans le classeur, qui grossit d'autant : 50 Mo au plus par fichier. L'export Excel ou CSV n'en garde que les noms.
 
 ### Mettre à jour depuis un fichier
 
@@ -223,6 +237,7 @@ L'aperçu suit vos choix. Le résultat se met à jour quand les données changen
 - **€**, **%** et **123** choisissent le format des nombres et des dates ; `,0←` et `,00→` retirent ou ajoutent une décimale. Le format change l'affichage, pas la valeur.
 - **Format > Effacer la mise en forme** (⌘\\) remet les cellules à zéro sans toucher à leur contenu.
 - La police de base est **Lexend**, comme dans Typing Machine.
+- **Affichage > Zoom** agrandit ou réduit la grille (⌘+ et ⌘-), et **Plein écran** lui donne toute la place.
 - **Affichage > Thème** passe en mode sombre. **Garder la grille blanche** n'assombrit que le reste de la fenêtre.
 
 ### Couleurs automatiques
@@ -245,6 +260,8 @@ Les règles des fichiers Excel sont reprises, et gardées à l'export.
 ### Enregistrement
 
 Calc machine **enregistre tout seul**, moins d'une seconde après chaque modification. Un classeur sans nom est gardé comme brouillon sur votre ordinateur. **Fichier > Enregistrer** (⌘S) lui donne un nom et un dossier, au format **.calc**. **Fichier > Fichiers récents** liste les derniers fichiers ouverts, avec leur dossier.
+
+**Fichier > Renommer…**, ou un clic sur le nom en haut de la fenêtre, change le nom du fichier sans le déplacer. Ses versions le suivent. **Afficher dans le Finder** (dans l'Explorateur sous Windows) ouvre le dossier où il se trouve.
 
 ### Historique des versions
 
@@ -285,7 +302,7 @@ Un fichier **.csv** est un tableau en simple texte, que presque tous les logicie
 
 ## PDF et impression
 
-**Fichier > Exporter en PDF…** (⌘P) met la feuille en pages. Pour imprimer, ouvrez ensuite le PDF et imprimez-le.
+**Fichier > Imprimer…** (⌘P) met la feuille en pages, puis ouvre la fenêtre d'impression de l'ordinateur. **Fichier > Exporter en PDF…** (⇧⌘P) fait les mêmes pages dans un fichier.
 
 - **Contenu** : la feuille, la sélection ou toutes les feuilles.
 - **Taille** : la feuille est réduite pour tenir en largeur, réduite pour tenir sur une page, ou laissée à sa taille réelle, sur plusieurs pages côte à côte s'il le faut.

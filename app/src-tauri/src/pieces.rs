@@ -18,26 +18,8 @@ pub fn magasin(app: &AppHandle) -> Result<PathBuf, String> {
 
 #[derive(Serialize)]
 pub struct Piece {
-    id: String,
-    nom: String,
-}
-
-/// Copie des fichiers choisis par l'utilisateur.
-#[tauri::command(async)]
-pub fn joindre(app: AppHandle, chemins: Vec<String>) -> Result<Vec<Piece>, String> {
-    let magasin = magasin(&app)?;
-    chemins
-        .iter()
-        .map(|chemin| {
-            let chemin = Path::new(chemin);
-            let id = pieces::ajouter(&magasin, chemin).map_err(|e| e.to_string())?;
-            let nom = chemin.file_name().unwrap_or_default().to_string_lossy();
-            Ok(Piece {
-                id,
-                nom: nom.into_owned(),
-            })
-        })
-        .collect()
+    pub id: String,
+    pub nom: String,
 }
 
 fn lire(app: &AppHandle, classeur: &str, id: &str) -> Result<Vec<u8>, String> {
