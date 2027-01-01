@@ -24,6 +24,7 @@ import {
   linksTo,
   moveColumn,
   readTable,
+  renewFile,
   readTables,
   rowTitle,
   setCells,
@@ -37,6 +38,7 @@ import {
 } from "../tables";
 import { askColumn, askFilters, askName, askSorts, filterText, type Ask } from "./fenetres";
 import { drawMonth } from "./calendrier";
+import { changedOriginal, checkOriginals } from "../originaux";
 import { drawForm } from "./formulaire";
 import { askImport } from "./import";
 import { CellField, element, newSink, renderValue, type EditResult } from "./saisie";
@@ -62,6 +64,8 @@ interface Host {
     join: () => Promise<Attachment[]>;
     open: (file: Attachment) => void;
     save: (file: Attachment) => void;
+    /** Propose de recopier l'original. `null` si rien n'est à changer. */
+    renew: (file: Attachment) => Promise<string | null>;
   };
   /** Demande un fichier et le lit. `null` si on renonce. */
   openSource: () => Promise<{ book: Workbook; name: string } | null>;
@@ -187,6 +191,7 @@ export class TableView {
       this.card = null;
       this.month = null;
       this.scroller.scrollTo(0, 0);
+      void this.recheck();
     }
     this.reload();
   }
@@ -405,15 +410,39 @@ export class TableView {
   attach(column: number, row: number, files: Attachment[]) {
     this.fresh.add(row);
     this.change(() => attachFiles(this.book, this.table!.sheet, column, row, files), row);
+    void this.recheck();
     this.focus();
   }
 
   /** Clic sur le nom d'un fichier joint, ou sur « + Joindre ». */
   private pressFile(target: HTMLElement, column: Column, row: number | null) {
     if (target.closest(".tv-join")) this.fileItems(column, row).join();
-    const name = target.closest(".tv-file")?.textContent;
+    const mark = target.closest<HTMLElement>(".tv-changed");
+    const name = (mark ?? target.closest<HTMLElement>(".tv-file"))?.dataset.name;
     const id = name && column.files?.[name];
-    if (id) this.host.files.open({ id, nom: name });
+    if (!id) return;
+    if (mark) void this.renew(column, name);
+    else this.host.files.open({ id, nom: name });
+  }
+
+  /** Remplace une copie jointe par l'original, qui a changé. */
+  private async renew(column: Column, name: string) {
+    const { table, book } = this;
+    const file = column.files![name];
+    const id = await this.host.files.renew({ id: file, nom: name });
+    // La réponse a pu attendre : la table est peut-être partie.
+    if (!id || this.book !== book || this.table?.id !== table!.id) return this.recheck();
+    this.change(() => renewFile(book, this.table!.sheet, column.id, name, id));
+    void this.recheck();
+  }
+
+  /** Cherche les originaux qui ont changé, et les signale. */
+  async recheck() {
+    const ids = this.table?.columns.flatMap((c) => Object.values(c.files ?? {})) ?? [];
+    if (!(await checkOriginals(ids)) || this.field || !this.table) return;
+    this.drawn = "";
+    this.draw();
+    if (this.card !== null) this.drawCard();
   }
 
   private fileMenu(column: Column, row: number | null, anchor: HTMLElement) {
@@ -443,6 +472,7 @@ export class TableView {
         label: name,
         action: open,
         submenu: [
+          ...(id && changedOriginal(id) ? [{ label: "Mettre à jour la copie…", action: () => void this.renew(column, name) }, SEP] : []),
           { label: "Consulter", disabled: !id, action: open },
           { label: "Enregistrer une copie…", disabled: !id, action: () => this.host.files.save({ id: id!, nom: name }) },
           { label: "Retirer", action: remove },
@@ -633,7 +663,7 @@ export class TableView {
     this.follow();
     if (e.button) return;
     // Le double-clic sur un nom ne l'ouvre qu'une fois.
-    const file = target.closest(".tv-file:not(.invalid), .tv-join");
+    const file = target.closest(".tv-file:not(.invalid), .tv-changed, .tv-join");
     if (file && e.detail > 1) return;
     // « dblclick » se perd quand la ligne a été redessinée entre les deux clics.
     if (e.detail === 2 && !row) return this.edit();
@@ -1186,7 +1216,7 @@ export class TableView {
         value.addEventListener("mousedown", (e) => {
           if ((e.target as HTMLElement).closest(".tv-field")) return;
           e.preventDefault();
-          if (e.button === 0 && (e.target as HTMLElement).closest(".tv-file:not(.invalid)")) this.pressFile(e.target as HTMLElement, column, row);
+          if (e.button === 0 && (e.target as HTMLElement).closest(".tv-file:not(.invalid), .tv-changed")) this.pressFile(e.target as HTMLElement, column, row);
           else this.editInCard(column, value);
         });
         value.addEventListener("keydown", (e) => {

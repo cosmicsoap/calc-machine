@@ -73,6 +73,11 @@
           return;
         case "joindre":
           return args.chemins.map((c, i) => ({ id: `pj-${String(i + c.length).repeat(64).slice(0, 64)}`, nom: c.split("/").pop() }));
+        case "originaux_changes":
+          return args.ids.filter((id) => window.__changed?.has(id)).map((id) => ({ id, chemin: "/moi/Documents/devis.pdf", quand: Date.UTC(2027, 0, 1, 9, 5) }));
+        case "recopier_original":
+          window.__changed.delete(args.id);
+          return { id: `pj-${"f".repeat(64)}`, nom: "devis.pdf" };
         case "ouvrir_piece":
           window.__piece = args;
           return;

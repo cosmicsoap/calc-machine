@@ -216,13 +216,20 @@ mod tests {
         let mut m = Model::new_empty("essai", "fr", "UTC", "fr").unwrap();
         // Les réglages sont coupés en morceaux, ici au milieu de l'empreinte.
         let (a, b) = id.split_at(20);
+        ajouter_regle(
+            &mut m,
+            format!("=ET(FAUX;\"cm.table\";\"{{\"\"a.pdf\"\":\"\"{a}\";\"{b}\"\"}}\")"),
+        );
+        m.to_bytes()
+    }
+
+    fn ajouter_regle(m: &mut Model, formula: String) {
         let regle = CfRuleInput::Formula {
-            formula: format!("=ET(FAUX;\"cm.table\";\"{{\"\"a.pdf\"\":\"\"{a}\";\"{b}\"\"}}\")"),
+            formula,
             format: Default::default(),
             stop_if_true: false,
         };
         m.add_conditional_formatting(0, "A1", regle).unwrap();
-        m.to_bytes()
     }
 
     #[test]
@@ -247,6 +254,21 @@ mod tests {
         assert!(lire(Some(&magasin), &f, &id).is_ok());
         nettoyer(&magasin);
         assert!(magasin.join(&id).exists());
+    }
+
+    #[test]
+    fn garde_les_fichiers_des_cellules() {
+        let d = dossier("cellules");
+        let (magasin, f) = (d.join("magasin"), d.join("a.calc"));
+        std::fs::write(d.join("a.pdf"), "contenu").unwrap();
+        let id = ajouter(&magasin, &d.join("a.pdf")).unwrap();
+        let mut m = Model::new_empty("essai", "fr", "UTC", "fr").unwrap();
+        ajouter_regle(
+            &mut m,
+            format!("=ET(FAUX;\"cm.fichier\";\"[{{\"\"id\"\":\"\"{id}\"\",\"\"nom\"\":\"\"a.pdf\"\"}}]\")"),
+        );
+        crate::enregistrer_avec(&f, &m.to_bytes(), Some(&magasin)).unwrap();
+        assert_eq!(lire(None, &f, &id).unwrap(), b"contenu");
     }
 
     #[test]

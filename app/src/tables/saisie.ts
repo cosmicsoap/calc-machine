@@ -1,6 +1,7 @@
 // Contenu et saisie d'une valeur de table, dans la grille ou dans une fiche.
 
 import { writtenUrl } from "../liens";
+import { changedOriginal } from "../originaux";
 import type { Workbook } from "../moteur";
 import { cellInput, cellText, isChecked, isInvalid, isLink, linkChoices, linkedRows, parseDate, splitChoices, type Column, type Table } from "../tables";
 import { compareText } from "../tri";
@@ -27,7 +28,12 @@ function fileChip(column: Column, name: string) {
   const known = !!column.files?.[name];
   const el = element("span", known ? "tv-chip tv-file" : "tv-chip tv-file invalid", name);
   el.title = known ? `Consulter « ${name} »` : "Ce nom a été écrit : aucun fichier n'est joint";
-  return el;
+  el.dataset.name = name;
+  if (!known || !changedOriginal(column.files![name])) return [el];
+  const mark = element("span", "tv-changed", "↻");
+  mark.dataset.name = name;
+  mark.title = "L'original a été modifié. Cliquez pour mettre à jour la copie.";
+  return [el, mark];
 }
 
 export function renderValue(el: HTMLElement, book: Workbook, table: Table, column: Column, row: number) {
@@ -44,7 +50,7 @@ export function renderValue(el: HTMLElement, book: Workbook, table: Table, colum
     el.replaceChildren(box);
   } else if (column.type === "choix" && text) el.replaceChildren(chip(column, text));
   else if (column.type === "choixMultiples" && text) el.replaceChildren(...splitChoices(text).map((v) => chip(column, v)));
-  else if (column.type === "fichiers" && text) el.replaceChildren(...splitChoices(text).map((name) => fileChip(column, name)));
+  else if (column.type === "fichiers" && text) el.replaceChildren(...splitChoices(text).flatMap((name) => fileChip(column, name)));
   else if (column.type === "fichiers" && !column.formula) el.replaceChildren(element("span", "tv-join", "+ Joindre"));
   else if (isLink(column) && text && !el.classList.contains("invalid")) el.replaceChildren(element("span", "tv-link", text));
   else {

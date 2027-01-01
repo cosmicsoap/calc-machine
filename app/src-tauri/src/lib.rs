@@ -7,6 +7,7 @@
 mod brouillons;
 mod csv;
 mod fenetre;
+mod origines;
 mod pdf;
 mod pieces;
 mod sauvegardes;
@@ -301,7 +302,9 @@ pub fn run() {
             csv::exporter_csv,
             pdf::exporter_pdf,
             pdf::ouvrir_pdf,
-            pieces::joindre,
+            origines::joindre,
+            origines::originaux_changes,
+            origines::recopier_original,
             pieces::ouvrir_piece,
             pieces::copier_piece,
             sauvegardes::dossier_sauvegardes,

@@ -88,6 +88,8 @@ const STEPS = [
   ["Liens vers plusieurs lignes", "Entretiens", "Double-clique dans la colonne Candidatures, puis choisis-en deux.", "Les deux noms s'affichent, et le total des salaires suit."],
   ["Fichiers joints", "Entretiens", "Dans la colonne Documents, clique sur « Plan d'accès.pdf ».", "Le PDF s'ouvre dans ton lecteur habituel."],
   ["Fichiers joints", "Entretiens", "Glisse un PDF sur une autre ligne, ou survole sa case Documents et clique sur « + Joindre ».", "Son nom s'affiche sur la bonne ligne, et un clic l'ouvre."],
+  ["Fichier dans une cellule", "Contacts", "Glisse un fichier texte ou un PDF sur une case vide, puis clique sur le trombone.", "Le fichier s'ouvre en consultation seule."],
+  ["Original modifié", "Contacts", "Modifie le fichier texte d'origine, enregistre-le, puis reviens dans Calc machine.", "Le trombone devient orange. Au survol, « Mettre à jour la copie… » remplace la copie."],
   ["Fichiers récents", "N'importe laquelle", "Fichier > Fichiers récents.", "Les derniers fichiers ouverts sont listés avec leur dossier, et un clic en rouvre un."],
   ["Importer", "Entreprises", "Données > Importer un fichier dans cette table…, avec « Entreprises à importer.csv ».", "2 lignes mises à jour et 1 ajoutée sont annoncées."],
   ["Copier une liste", "Contacts", "Tire vers le bas le petit carré de la case C25.", "Les nouvelles cases ont aussi leur flèche."],

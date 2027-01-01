@@ -6,8 +6,9 @@
 import { keepColors } from "./couleurs";
 import { readCharts } from "./graphiques";
 import { readCheck, type Check } from "./regles";
+import { readJoints } from "./joints";
 import { readNotes } from "./notes";
-import { LAST_ROW, parseRange, rangeName, type Range, type Workbook } from "./moteur";
+import { LAST_ROW, parseRange, rangeName, type Range, type Workbook, subtract } from "./moteur";
 
 export interface List {
   /** Place de la règle dans la feuille. */
@@ -101,19 +102,6 @@ const write = (ranges: Range[]) => ranges.map(rangeA1).join(" ");
 /** Comme rangeName, mais avec les numéros de ligne même pour une colonne entière. */
 const rangeA1 = (r: Range) => `${rangeName({ ...r, r2: r.r1, c2: r.c1 })}:${rangeName({ ...r, r1: r.r2, c1: r.c2 })}`;
 
-/** Ce qui reste d'une plage quand on en retire une autre. */
-export function subtract(a: Range, b: Range): Range[] {
-  if (b.r1 > a.r2 || b.r2 < a.r1 || b.c1 > a.c2 || b.c2 < a.c1) return [a];
-  const r1 = Math.max(a.r1, b.r1);
-  const r2 = Math.min(a.r2, b.r2);
-  const parts = [
-    { ...a, r2: r1 - 1 },
-    { ...a, r1: r2 + 1 },
-    { r1, r2, c1: a.c1, c2: b.c1 - 1 },
-    { r1, r2, c1: b.c2 + 1, c2: a.c2 },
-  ];
-  return parts.filter((p) => p.r1 <= p.r2 && p.c1 <= p.c2);
-}
 
 /** Retire les listes d'une plage. */
 export function removeLists(book: Workbook, sheet: number, range: Range) {
@@ -207,7 +195,8 @@ export function forgetDeleted(book: Workbook, sheet: number, deleted: Range) {
   const inside = readLists(book, sheet).filter((l) => l.ranges.every((r) => !subtract(r, deleted).length));
   const charts = readCharts(book, sheet).filter((c) => c.data?.sheet === sheet && c.data.ranges.every((r) => !subtract(r, deleted).length));
   const notes = readNotes(book, sheet).filter((n) => n.ranges.every((r) => !subtract(r, deleted).length));
-  for (const { index } of [...inside, ...charts, ...notes].sort((a, b) => b.index - a.index)) book.deleteConditionalFormatting(sheet, index);
+  const joints = readJoints(book, sheet).filter((j) => j.ranges.every((r) => !subtract(r, deleted).length));
+  for (const { index } of [...inside, ...charts, ...notes, ...joints].sort((a, b) => b.index - a.index)) book.deleteConditionalFormatting(sheet, index);
   keepColors(book, sheet, deleted);
 }
 

@@ -56,6 +56,9 @@ import { createBoard, isBoard, newBlock, saveBlock, withBoardsWritten } from "./
 import { askBlock } from "./bord/fenetre";
 import { BoardView } from "./bord/vue";
 import { nameVersion } from "./sauvegardes";
+import { changedOriginal, checkOriginals } from "./originaux";
+import { filesAt, readJoints, setFiles } from "./joints";
+import { JointTip, type JointCell } from "./feuilles/joint";
 import { clearRecents, forgetRecent, recentFiles, splitPath } from "./recents";
 import { change as groupChange, readTables, tableFromRange } from "./tables";
 import { parseShown } from "./graphiques";
@@ -101,9 +104,15 @@ const grid: Grid = new Grid($("grid"), {
     if (link && open) followLink(link);
     else linkTip.hover(editor.editing ? null : link);
   },
+  onJoint: (cell, open) => {
+    if (cell && open && cell.files.length === 1) consult(cell.files[0]);
+    else if (cell && open) jointTip.show(cell);
+    else jointTip.hover(editor.editing ? null : cell);
+  },
   onPoint: (range, done) => editor.point(range, done),
   onScroll: () => {
     linkTip.hide();
+    jointTip.hide();
     noteTip.hide();
     editor.place();
   },
@@ -116,6 +125,14 @@ const editor: Editor = new Editor(grid, $("formula"), $("name-box"), book, (text
 editor.names = { of: (range) => nameOf(readNames(book()), grid.sheet, range), go: fromNameBox };
 const noteTip = new NoteTip(grid);
 const linkTip = new LinkTip(grid, { open: followLink, edit: (link) => void editLink(link), remove: removeLink });
+const consult = (file: files.Attachment) => void files.openAttachment(docs.activeDoc().path, file).catch(showError);
+const saveCopy = (file: files.Attachment) => void files.saveAttachment(docs.activeDoc().path, file).catch(showError);
+const jointTip = new JointTip(grid, {
+  open: consult,
+  save: saveCopy,
+  renew: (cell, file) => void renewJoint(cell, file),
+  remove: ({ row, column }, file) => grid.change(() => setFiles(book(), grid.sheet, row, column, filesAt(book(), grid.sheet, row, column).filter((f) => f.nom !== file.nom))),
+});
 const panel = new SheetPanel($("sheet-list"), {
   book,
   leave: () => editor.commit(),
@@ -138,6 +155,24 @@ const finder: FindBar = new FindBar(grid, book, {
   toGrid: () => editor.focus(),
 });
 
+/** Propose de remplacer une copie jointe par son original. Renvoie la nouvelle. */
+async function renewCopy({ id, nom }: files.Attachment): Promise<string | null> {
+  const original = changedOriginal(id);
+  if (!original) return null;
+  const when = new Date(original.quand).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" });
+  const p = (text: string, className = "") => Object.assign(document.createElement("p"), { textContent: text, className });
+  const body = [p(`« ${nom} » a changé depuis que vous l'avez joint. L'original date du ${when} :`), p(original.chemin, "original-path"), p("La copie du classeur sera remplacée. L'original n'est jamais modifié.")];
+  if ((await ask("L'original a été modifié", body, [["", "Plus tard"], ["ok", "Mettre à jour la copie"]])) !== "ok") return null;
+  try {
+    const copy = await files.recopyOriginal(id);
+    if (copy.id !== id) return copy.id;
+    await ask("Copie déjà à jour", "L'original a été enregistré de nouveau, mais son contenu est le même.", [["", "Fermer"]]);
+  } catch (error) {
+    showError(error);
+  }
+  return null;
+}
+
 /** Affichée à la place de la grille quand la feuille est une table. */
 const tableView: TableView = new TableView($("table-view"), {
   book,
@@ -156,8 +191,9 @@ const tableView: TableView = new TableView($("table-view"), {
         return [];
       }
     },
-    open: (file) => void files.openAttachment(docs.activeDoc().path, file).catch(showError),
-    save: (file) => void files.saveAttachment(docs.activeDoc().path, file).catch(showError),
+    open: consult,
+    save: saveCopy,
+    renew: renewCopy,
   },
   openSource: async () => {
     const path = await files.askOpen();
@@ -192,11 +228,20 @@ const boardView: BoardView = new BoardView($("board-view"), {
 const special = () => (boardView.shown ? boardView : tableView.shown ? tableView : null);
 
 /** Affiche le classeur et la feuille ouverts. */
+let checked = "";
+
 function refresh() {
   grid.show(book(), docs.activeDoc().zoom);
   const before = special();
   tableView.show();
   boardView.show();
+  // Une fois par feuille affichée, pas à chaque modification.
+  const key = `${docs.activeDoc().id}/${grid.sheet}`;
+  if (key !== checked) {
+    checked = key;
+    jointTip.hide();
+    if (grid.joints.length) void recheckOriginals();
+  }
   editor.elsewhere = special();
   $("chart-tip").hidden = true;
   // Le clavier suit ce qui est affiché.
@@ -348,11 +393,10 @@ async function exportExcel() {
     // Rouvert ici, ce fichier n'aurait plus ses tables : mieux vaut le savoir avant.
     const tables = readTables(doc.workbook);
     const boards = doc.workbook.getWorksheetsProperties().some((_, i) => isBoard(doc.workbook, i));
-    if (tables.length || boards) {
-      const attached = tables.some((t) => t.columns.some((c) => c.type === "fichiers"));
-      const plain = [tables.length && "les tables", boards && "les tableaux de bord"].filter(Boolean).join(" et ");
-      body.push(p(`Dans ce fichier, ${plain} deviennent de simples feuilles${attached ? ", et les fichiers joints n'y sont que des noms" : ""}. Pour continuer à travailler, gardez votre classeur Calc machine.`));
-    }
+    const attached = tables.some((t) => t.columns.some((c) => c.type === "fichiers")) || doc.workbook.getWorksheetsProperties().some((_, i) => readJoints(doc.workbook, i).length);
+    const plain = [tables.length && "les tables", boards && "les tableaux de bord"].filter(Boolean).join(" et ");
+    const lost = [plain && `${plain} deviennent de simples feuilles`, attached && "les fichiers joints ne sont que des noms"].filter(Boolean).join(", et ");
+    if (lost) body.push(p(`Dans ce fichier, ${lost}. Pour continuer à travailler, gardez votre classeur Calc machine.`));
     await ask("Fichier Excel enregistré", body, [["", "Fermer"]]);
   } catch (error) {
     showError(error);
@@ -854,6 +898,47 @@ async function editNote() {
   noteTip.hide();
   const next = await askNote(ask, rangeName({ r1: row, c1: column, r2: row, c2: column }), text);
   if (next !== null && next !== text) grid.change(() => setNote(book(), sheet, row, column, next));
+}
+
+/** Joint des fichiers à une cellule, à la suite de ceux qu'elle a déjà. */
+function joinTo(sheet: number, row: number, column: number, added: files.Attachment[]) {
+  const kept = filesAt(book(), sheet, row, column);
+  for (const { id, nom } of added) {
+    const base = nom.replace(/[,\s]+/g, " ").trim() || "Fichier";
+    const [, stem, end] = /^(.*?)(\.[^.]*)?$/.exec(base)!;
+    let name = base;
+    for (let n = 2; kept.some((f) => f.nom === name && f.id !== id); n++) name = `${stem} ${n}${end ?? ""}`;
+    if (!kept.some((f) => f.nom === name)) kept.push({ id, nom: name });
+  }
+  grid.change(() => setFiles(book(), sheet, row, column, kept));
+  void recheckOriginals();
+}
+
+async function joinFiles() {
+  if (!editor.commit()) return;
+  const { sheet, cursor } = grid;
+  const from = docs.activeDoc();
+  const { row, column } = grid.mergedAt(cursor.row, cursor.column) ?? cursor;
+  try {
+    const added = await files.join();
+    if (added.length && docs.activeDoc() === from && grid.sheet === sheet) joinTo(sheet, row, column, added);
+  } catch (error) {
+    showError(error);
+  }
+}
+
+async function renewJoint({ row, column }: JointCell, file: files.Attachment) {
+  const { sheet } = grid;
+  const from = docs.activeDoc();
+  const id = await renewCopy(file);
+  if (id && docs.activeDoc() === from && grid.sheet === sheet) grid.change(() => setFiles(book(), sheet, row, column, filesAt(book(), sheet, row, column).map((f) => (f.nom === file.nom && f.id === file.id ? { ...f, id } : f))));
+  void recheckOriginals();
+}
+
+/** Cherche les fichiers joints affichés dont l'original a changé. */
+async function recheckOriginals() {
+  if (tableView.shown) return tableView.recheck();
+  if (await checkOriginals(grid.joints.flatMap((j) => j.files.map((f) => f.id)))) grid.draw();
 }
 
 /** Texte de la case des noms : des cellules, un nom, ou un nouveau nom pour la sélection. */
@@ -1416,7 +1501,7 @@ function gridMenu(event: MouseEvent, hit: Hit) {
     );
   } else if (hit.kind === "chart") {
     items.push({ label: "Modifier le graphique…", action: () => void editChart() }, { label: "Supprimer le graphique", shortcut: "⌫", action: () => removeChart() });
-  } else items.push(...rowItems(), SEP, ...columnItems(), SEP, ...linkItems(), noteItem(), checkboxItem(), { label: "Couleurs automatiques…", action: () => void editColors() }, { label: "Effacer le contenu", shortcut: "⌫", action: () => editor.clear() });
+  } else items.push(...rowItems(), SEP, ...columnItems(), SEP, ...linkItems(), noteItem(), joinItem(), checkboxItem(), { label: "Couleurs automatiques…", action: () => void editColors() }, { label: "Effacer le contenu", shortcut: "⌫", action: () => editor.clear() });
   // Point d'ancrage à l'endroit du clic.
   const anchor = document.createElement("span");
   anchor.style.cssText = `position:fixed;left:${event.clientX}px;top:${event.clientY}px;`;
@@ -1437,6 +1522,7 @@ function showPanel(on: boolean) {
   $("panel-show").hidden = on;
 }
 
+const joinItem = (): MenuItem => ({ label: "Joindre un fichier…", action: () => void joinFiles() });
 const noteItem = (): MenuItem => ({ label: grid.noteAt(grid.cursor.row, grid.cursor.column) ? "Modifier la note…" : "Note…", shortcut: "⇧F2", action: () => void editNote() });
 const checkboxItem = (): MenuItem => ({ label: "Cases à cocher", checked: grid.listAt(grid.cursor.row, grid.cursor.column)?.check?.kind === "case", action: toggleCheckboxes });
 
@@ -1547,6 +1633,7 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       { label: "Somme", action: sum },
       ...linkItems().slice(-1),
       noteItem(),
+      joinItem(),
       { label: "Liste déroulante…", action: () => void editList() },
       checkboxItem(),
     ],
@@ -1806,25 +1893,49 @@ const dropPoint = ({ x, y }: { x: number; y: number }): [number, number] => {
   const scale = isLinux ? 1 : devicePixelRatio;
   return [x / scale, y / scale];
 };
-const dropTarget = (at: { x: number; y: number }) => (document.querySelector("dialog[open]") || guide.shown ? null : tableView.fileTarget(...dropPoint(at)));
+/** Où joindre un fichier déposé : ligne d'une table, ou cellule d'une feuille. */
+function dropTarget(at: { x: number; y: number }) {
+  if (document.querySelector("dialog[open]") || guide.shown) return null;
+  const [x, y] = dropPoint(at);
+  if (tableView.shown) return tableView.fileTarget(x, y);
+  return special() ? null : grid.fileTarget(x, y);
+}
 
 async function dropped(paths: string[], at: { x: number; y: number }) {
   if (!paths.length || document.querySelector("dialog[open]") || !editor.commit()) return;
   // Repérée après la saisie en cours, qui a pu ajouter ou trier des lignes.
   const target = dropTarget(at);
   const from = { doc: docs.activeDoc(), sheet: book().getSelectedSheet() };
+  const inTable = tableView.shown;
+  const open = async () => {
+    for (const path of paths) await openPath(path);
+  };
   try {
-    if (target) {
-      const joined = await files.joinPaths(paths);
-      // La copie d'un gros fichier laisse le temps de changer de feuille.
-      if (docs.activeDoc() !== from.doc || book().getSelectedSheet() !== from.sheet) return showError("Les fichiers n'ont pas été joints : la table n'est plus affichée.");
-      tableView.attach(target.column, target.row, joined);
-    } else if (paths.every(files.canOpen)) for (const path of paths) await openPath(path);
-    else showError("Pour joindre un fichier, déposez-le dans une colonne « Fichiers joints » d'une table. Un classeur déposé ailleurs s'ouvre.");
+    if (!target) {
+      if (paths.every(files.canOpen)) return await open();
+      return showError("Pour joindre un fichier, déposez-le sur une cellule, ou dans une table sur une colonne « Fichiers joints ». Un classeur déposé ailleurs s'ouvre.");
+    }
+    if (!inTable && paths.every(files.canOpen)) {
+      const cell = rangeName({ r1: target.row, c1: target.column, r2: target.row, c2: target.column });
+      const answer = await ask(paths.length > 1 ? "Ouvrir ou joindre ces fichiers ?" : `Ouvrir ou joindre « ${splitPath(paths[0]).name} » ?`, `L'ouvrir l'affiche dans un nouvel onglet. Le joindre en garde une copie dans la cellule ${cell}, à consulter.`, [
+        ["join", `Joindre à ${cell}`],
+        ["open", "Ouvrir"],
+      ]);
+      if (answer === "open") return await open();
+      if (answer !== "join") return;
+    }
+    const joined = await files.joinPaths(paths);
+    // La copie d'un gros fichier laisse le temps de changer de feuille.
+    if (docs.activeDoc() !== from.doc || book().getSelectedSheet() !== from.sheet) return showError("Les fichiers n'ont pas été joints : la feuille n'est plus affichée.");
+    if (inTable) tableView.attach(target.column, target.row, joined);
+    else joinTo(from.sheet, target.row, target.column, joined);
   } catch (error) {
     showError(error);
   }
 }
+
+// On revient peut-être du logiciel où l'original a été modifié.
+window.addEventListener("focus", () => void recheckOriginals());
 
 void getCurrentWebview().onDragDropEvent(({ payload }) => {
   if (payload.type === "enter") void measureTitleBar();

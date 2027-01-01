@@ -96,6 +96,16 @@ export async function join(): Promise<Attachment[]> {
   return paths?.length ? joinPaths(paths) : [];
 }
 export const joinPaths = (paths: string[]) => invoke<Attachment[]>("joindre", { chemins: paths });
+export interface Original {
+  id: string;
+  chemin: string;
+  /** Date de sa dernière modification, en millisecondes. */
+  quand: number;
+}
+/** Parmi ces fichiers joints, ceux dont l'original a changé depuis. */
+export const changedOriginals = (ids: string[]) => invoke<Original[]>("originaux_changes", { ids });
+/** Copie de nouveau l'original. Même `id` si son contenu est le même. */
+export const recopyOriginal = (id: string) => invoke<Attachment>("recopier_original", { id });
 /** `book` : chemin du classeur, au cas où l'application n'a plus sa copie. */
 export const openAttachment = (book: string, { id, nom }: Attachment) => invoke<void>("ouvrir_piece", { classeur: book, id, nom });
 export async function saveAttachment(book: string, { id, nom }: Attachment) {

@@ -39,6 +39,10 @@ Tirez le petit carré en bas à droite de la sélection. Les formules s'adaptent
 
 **Insertion > Note…** (⇧F2), ou un clic droit sur la cellule, y accroche une note sans changer son contenu. Un petit coin orange la signale, et elle s'affiche au survol de la cellule. Elle suit sa ligne quand vous triez. Les notes et les commentaires des fichiers Excel sont repris, et gardés à l'export comme des notes.
 
+### Fichiers joints à une cellule
+
+**Insertion > Joindre un fichier…**, ou un fichier glissé sur une cellule, y range une copie : un contrat, une photo, un PDF. Un **trombone** marque la cellule. Cliquez dessus pour consulter le fichier, ou survolez la cellule pour en enregistrer une copie ou le retirer. Le trombone devient orange quand l'original a changé, et la bulle propose alors de **mettre à jour la copie**. Le reste marche comme les fichiers joints d'une table.
+
 ## Formules
 
 Une formule commence par `=`. Les fonctions portent leur nom français et les arguments sont séparés par des points-virgules.
@@ -166,7 +170,9 @@ Le type **Liens vers plusieurs lignes** en accepte autant que voulu : les partic
 
 ### Fichiers joints
 
-Une colonne de type **Fichiers joints** garde des documents avec la ligne : un contrat, une photo. Glissez un fichier sur la ligne pour le joindre, ou cliquez sur **+ Joindre**, qui apparaît dans une case vide au survol. Un clic sur le nom d'un fichier l'ouvre avec votre logiciel habituel, **en consultation seule** : c'est une copie verrouillée, ni l'original ni le classeur ne risquent d'être modifiés par erreur. Pour travailler dessus, enregistrez-en une copie. Un clic droit, ou Entrée, permet d'en ajouter d'autres, d'en enregistrer une copie ou de les retirer. Ils sont copiés dans le classeur, qui grossit d'autant : 50 Mo au plus par fichier. L'export Excel ou CSV n'en garde que les noms.
+Une colonne de type **Fichiers joints** garde des documents avec la ligne : un contrat, une photo. Glissez un fichier sur la ligne pour le joindre, ou cliquez sur **+ Joindre**, qui apparaît dans une case vide au survol. Un clic sur le nom d'un fichier l'ouvre avec votre logiciel habituel, **en consultation seule** : c'est une copie verrouillée, ni l'original ni le classeur ne risquent d'être modifiés par erreur. Pour travailler dessus, enregistrez-en une copie.
+
+Calc machine retient, sur votre ordinateur seulement, d'où vient le fichier. Si l'original change ensuite, un **↻** apparaît à côté de son nom : cliquez dessus pour **mettre à jour la copie**. Tout va dans un seul sens, l'original n'est jamais modifié. Si l'original est déplacé, ou si vous ouvrez le classeur sur un autre ordinateur, vous gardez la copie. Un fichier joint avec une version plus ancienne de Calc machine doit être joint de nouveau pour être suivi. Un clic droit, ou Entrée, permet d'en ajouter d'autres, d'en enregistrer une copie ou de les retirer. Ils sont copiés dans le classeur, qui grossit d'autant : 50 Mo au plus par fichier. L'export Excel ou CSV n'en garde que les noms.
 
 ### Mettre à jour depuis un fichier
 

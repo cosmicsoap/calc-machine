@@ -1,5 +1,7 @@
 ## 1er janvier 2027
 
+- **Joindre un fichier à une cellule** : **Insertion > Joindre un fichier…**, ou glissez le fichier sur la cellule. Un trombone la marque, et un clic dessus ouvre le fichier en consultation.
+- **L'original a été modifié** : Calc machine retient d'où vient un fichier joint, le signale s'il a changé et propose de mettre à jour la copie. L'original n'est jamais modifié.
 - Un **fichier joint** s'ouvre en consultation seule, pour ne pas croire y enregistrer des changements. **Enregistrer une copie…** en donne une version modifiable.
 - Sur **Mac**, un fichier glissé sur une table se joint bien à la ligne survolée : la correction précédente ne suffisait pas.
 - **Fichier > Fichiers récents** liste les derniers fichiers ouverts, avec leur dossier.

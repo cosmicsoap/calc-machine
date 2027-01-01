@@ -18,6 +18,9 @@ import { group, step, tagged } from "../groupe";
 import type { CellLink } from "../liens";
 import { fillLists, listAt, type List } from "../listes";
 import { noteAt, readNotes, type Note } from "../notes";
+import { jointAt, readJoints, type Joint } from "../joints";
+import { changedOriginal } from "../originaux";
+import type { JointCell } from "./joint";
 import { readFilter, type SheetFilter } from "../tri";
 import { isMac } from "../commun/platform";
 import { Axis } from "./axe";
@@ -32,12 +35,14 @@ const HEADER_H = 24;
 const MAX_SCROLL = 30_000_000;
 /** Largeur de la flèche d'une liste déroulante. */
 const ARROW = 18;
+/** Largeur du trombone d'un fichier joint. */
+const CLIP = 18;
 
 /** Couleurs des plages citées dans la formule en cours. */
 export const REFERENCE_COLORS = ["#1155cc", "#c0392b", "#7b3fa0", "#1e7d46", "#b45f06", "#0b7285"];
 
 type Zone =
-  | { kind: "corner" | "handle" | "cell" | "list" | "filter" | "box" }
+  | { kind: "corner" | "handle" | "cell" | "list" | "filter" | "box" | "clip" }
   | { kind: "column" | "row" }
   | { kind: "columnEdge" | "rowEdge"; index: number }
   /** Graphique, ou un coin ou un bord de celui qui est choisi : -1, 0 ou 1. */
@@ -59,6 +64,8 @@ export interface GridEvents {
   onLink: (link: CellLink | null, open: boolean) => void;
   /** Note de la cellule survolée. */
   onNote: (note: { row: number; column: number; text: string } | null) => void;
+  /** Cellule survolée qui a des fichiers joints ; `open` : clic sur son trombone. */
+  onJoint: (cell: JointCell | null, open: boolean) => void;
   /** Double-clic sur un graphique. */
   onChart: () => void;
   /** Valeurs survolées dans un graphique. */
@@ -74,6 +81,7 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
   private readonly canvas: HTMLCanvasElement;
   private readonly spacer: HTMLElement;
   private notes: Note[] = [];
+  joints: Joint[] = [];
   private links = new Map<number, CellLink>();
   filter: SheetFilter | null = null;
   /** Résultats de la recherche dans cette feuille, surlignés. Clés de `cellKey`. */
@@ -184,6 +192,7 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
     this.frozenColumns = this.book.getFrozenColumnsCount(sheet);
     this.loadExtras();
     this.notes = readNotes(this.book, sheet);
+    this.joints = readJoints(this.book, sheet);
     if (!this.chart) this.chosen = null;
     for (const c of this.charts) {
       this.lastRow = Math.max(this.lastRow, this.rows.at(this.rows.start(c.row) + c.dy + c.h) + 5);
@@ -268,6 +277,8 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
 
   noteAt = (row: number, column: number) => (this.notes.length ? noteAt(this.notes, row, column) : undefined);
 
+  jointAt = (row: number, column: number) => (this.joints.length ? jointAt(this.joints, row, column) : undefined);
+
   linkAt = (row: number, column: number) => this.links.get(cellKey(row, column));
 
   /** Liens de la plage, sauf ceux des formules. */
@@ -340,6 +351,18 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
     return { left: x * z, top: y * z, width: w * z, height: h * z, hidden };
   }
 
+  /** Cellule où déposer un fichier, à cet endroit de la fenêtre. */
+  fileTarget(x: number, y: number): { row: number; column: number; box: DOMRect } | null {
+    const under = document.elementFromPoint(x, y);
+    const view = this.scroller.getBoundingClientRect();
+    if (!under || !this.scroller.parentElement!.contains(under) || x - view.left >= this.scroller.clientWidth || y - view.top >= this.scroller.clientHeight) return null;
+    const hit = this.hit(x, y);
+    if (!("row" in hit) || ["chart", "column", "row", "columnEdge", "rowEdge", "corner"].includes(hit.kind)) return null;
+    const { row, column } = this.mergedAt(hit.row, hit.column) ?? hit;
+    const { left, top, width, height } = this.cellBox(row, column);
+    return { row, column, box: new DOMRect(view.left + left, view.top + top, width, height) };
+  }
+
   /** Fait défiler jusqu'à la cellule. */
   reveal(row: number, column: number) {
     if (row + 20 > this.lastRow || column + 5 > this.lastColumn) {
@@ -395,6 +418,8 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
     const edge = this.x(column) + this.columns.sizeOf(column);
     if (edge - px < ARROW && this.hasFilter(row, column)) return { kind: "filter", ...at };
     if (edge - px < ARROW && this.hasArrow(row, column)) return { kind: "list", ...at };
+    const clip = this.clipBox(row, column);
+    if (clip && px >= clip.x && px < clip.x + CLIP) return { kind: "clip", ...at };
     if (this.boxAt(row, column) !== null && Math.abs(px - (edge - this.columns.sizeOf(column) / 2)) < BOX * 0.8) return { kind: "box", ...at };
     return { kind: "cell", ...at };
   }
@@ -596,6 +621,7 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
         const { across, down } = hit;
         this.events.onLink(null, false);
         this.events.onNote(null);
+        this.events.onJoint(null, false);
         s.style.cursor = across && down ? (across === down ? "nwse-resize" : "nesw-resize") : across ? "ew-resize" : down ? "ns-resize" : "default";
         this.events.onHover(this.zoneAt(hit.index, e), e);
         return;
@@ -604,14 +630,17 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
       const cell = "row" in hit && "column" in hit && !["column", "row", "columnEdge", "rowEdge", "corner"].includes(kind) ? (this.mergedAt(hit.row, hit.column) ?? hit) : null;
       const note = cell && this.noteAt(cell.row, cell.column);
       this.events.onNote(note ? { row: cell.row, column: cell.column, text: note.text } : null);
+      const joint = cell && this.jointAt(cell.row, cell.column);
+      this.events.onJoint(joint ? { row: cell.row, column: cell.column, files: joint.files } : null, false);
       this.events.onLink(kind === "cell" ? (this.linkAt(hit.row, hit.column) ?? null) : null, false);
       s.style.cursor =
-        kind === "columnEdge" ? "col-resize" : kind === "rowEdge" ? "row-resize" : kind === "handle" ? "crosshair" : kind === "list" || kind === "filter" || kind === "box" ? "pointer" : "cell";
+        kind === "columnEdge" ? "col-resize" : kind === "rowEdge" ? "row-resize" : kind === "handle" ? "crosshair" : kind === "list" || kind === "filter" || kind === "box" || kind === "clip" ? "pointer" : "cell";
     });
     s.addEventListener("mouseleave", (e) => {
       this.events.onHover(null, e);
       this.events.onLink(null, false);
       this.events.onNote(null);
+      this.events.onJoint(null, false);
     });
     s.addEventListener("mousedown", (e) => {
       if (e.button !== 0 || inScrollbar(e)) return;
@@ -619,8 +648,12 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
       e.preventDefault();
       const hit = this.hit(e.clientX, e.clientY);
       const link = hit.kind === "cell" && (isMac ? e.metaKey : e.ctrlKey) ? this.linkAt(hit.row, hit.column) : undefined;
+      const clip = hit.kind === "clip" && !e.shiftKey && !this.events.onPoint(this.rangeOf(hit), true) ? (this.mergedAt(hit.row, hit.column) ?? hit) : null;
       if (link) this.events.onLink(link, true);
-      else if (hit.kind === "chart") this.dragChart(e, hit);
+      else if (clip) {
+        this.select(hit.row, hit.column, undefined, false);
+        this.events.onJoint({ row: clip.row, column: clip.column, files: this.jointAt(clip.row, clip.column)!.files }, true);
+      } else if (hit.kind === "chart") this.dragChart(e, hit);
       else if (hit.kind === "columnEdge" || hit.kind === "rowEdge") this.dragEdge(e, hit.kind, hit.index);
       else if (hit.kind === "handle") this.dragFill();
       else if (hit.kind === "list" && !e.shiftKey && !this.events.onPoint(this.rangeOf(hit), true)) {
@@ -1077,6 +1110,7 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
     });
     this.paintFilters(part);
     this.paintNotes(part);
+    this.paintClips(part);
     this.paintSelection();
     this.ctx.restore();
   }
@@ -1095,7 +1129,57 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
 
   /** Une flèche prend sa place à droite ; un nombre garde toute la largeur. */
   protected override buttonWidth(row: number, column: number, type: number) {
-    return this.hasFilter(row, column) || (type !== CELL_NUMBER && this.hasArrow(row, column)) ? ARROW - PADDING : 0;
+    const button = this.hasFilter(row, column) || (type !== CELL_NUMBER && this.hasArrow(row, column)) ? ARROW - PADDING : 0;
+    return button + (type !== CELL_NUMBER && this.jointAt(row, column) ? CLIP : 0);
+  }
+
+  /** Place du trombone d'une cellule, à gauche de ses autres boutons. */
+  private clipBox(row: number, column: number) {
+    const cell = this.mergedAt(row, column) ?? { row, column };
+    if (!this.jointAt(cell.row, cell.column)) return null;
+    const { x, y, w, h } = this.rect("width" in cell ? { r1: cell.row, r2: cell.row + cell.height - 1, c1: cell.column, c2: cell.column + cell.width - 1 } : { r1: row, r2: row, c1: column, c2: column });
+    const button = this.hasFilter(row, column) || this.hasArrow(row, column) ? ARROW : 0;
+    return { x: x + w - button - CLIP - 1, y: y + h / 2 };
+  }
+
+  /** Un trombone marque les cellules qui ont des fichiers joints. En couleur, il
+      dit qu'un original a changé. */
+  private paintClips(part: Range) {
+    const { ctx } = this;
+    for (const { ranges, files } of this.joints) {
+      const changed = files.some((f) => changedOriginal(f.id));
+      for (const r of ranges) {
+        for (let row = Math.max(r.r1, part.r1); row <= Math.min(r.r2, part.r2); row++) {
+          if (this.rows.sizeOf(row) < 10) continue;
+          for (let c = Math.max(r.c1, part.c1); c <= Math.min(r.c2, part.c2); c++) {
+            const box = this.columns.sizeOf(c) >= CLIP && this.clipBox(row, c);
+            if (!box) continue;
+            const x = box.x + CLIP / 2;
+            const { y } = box;
+            if (changed) {
+              ctx.fillStyle = "#d9822b";
+              ctx.beginPath();
+              ctx.arc(x, y, 8, 0, 2 * Math.PI);
+              ctx.fill();
+            }
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(Math.PI / 5);
+            ctx.strokeStyle = changed ? "#ffffff" : this.colors.accent;
+            ctx.lineWidth = 1.3;
+            ctx.beginPath();
+            ctx.moveTo(2.8, -2);
+            ctx.lineTo(2.8, 2.6);
+            ctx.arc(0, 2.6, 2.8, 0, Math.PI);
+            ctx.lineTo(-2.8, -3.4);
+            ctx.arc(-0.9, -3.4, 1.9, Math.PI, 2 * Math.PI);
+            ctx.lineTo(1, 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+      }
+    }
   }
 
   /** Boutons de filtre de la ligne de titres : trois traits, ou un entonnoir

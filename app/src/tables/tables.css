@@ -334,6 +334,23 @@ body.table-on .toolbar > :not([data-action="undo"], [data-action="redo"]) {
   text-decoration: underline;
 }
 
+.tv-changed {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--page);
+  font-size: 13px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.original-path {
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
 .tv-join {
   display: none;
   color: var(--link);

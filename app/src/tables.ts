@@ -429,6 +429,15 @@ export interface Attachment {
   nom: string;
 }
 
+/** Remplace une copie jointe par une plus récente, sous le même nom. */
+export function renewFile(book: Workbook, sheet: number, id: number, name: string, file: string) {
+  const table = readTable(book, sheet)!;
+  const column = columnById(table, id);
+  if (!column?.files?.[name]) return;
+  column.files[name] = file;
+  writeTable(book, table);
+}
+
 /** Joint des fichiers à une ligne. */
 export function attachFiles(book: Workbook, sheet: number, id: number, row: number, files: Attachment[]) {
   const table = readTable(book, sheet)!;
