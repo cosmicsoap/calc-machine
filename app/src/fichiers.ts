@@ -63,6 +63,9 @@ export const write = (path: string, bytes: Uint8Array, backups: string | null = 
     },
   });
 
+/** Sur Mac : hauteur de la barre de titre, sous laquelle commence la page. */
+export const titleBarHeight = () => invoke<number>("barre_de_titre");
+
 export const newDraft = () => invoke<string>("nouveau_brouillon");
 export const dropDraft = (path: string) => invoke<void>("retirer_brouillon", { chemin: path });
 export const exists = (path: string) => invoke<boolean>("fichier_present", { chemin: path });

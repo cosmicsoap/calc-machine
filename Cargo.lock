@@ -430,6 +430,7 @@ dependencies = [
  "cm-io-csv",
  "cm-io-xlsx",
  "cm-pdf",
+ "objc2-app-kit",
  "serde",
  "serde_json",
  "tauri",

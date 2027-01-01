@@ -6,10 +6,14 @@ permissions: { contents: read }
 jobs:
   mesure:
     runs-on: ${{ matrix.machine }}
-    timeout-minutes: 8
+    timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: { machine: [macos-14, macos-15, macos-26] }
+      matrix: { machine: [macos-15, macos-26] }
     steps:
       - uses: actions/checkout@v4
-      - run: sw_vers -productVersion && swiftc mesure.swift -o mesure && ./mesure
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npx tauri build --debug --no-bundle --config '{"bundle":{"createUpdaterArtifacts":false}}'
+        working-directory: app
+      - run: ./target/debug/calc-machine

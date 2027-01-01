@@ -6,6 +6,7 @@
 
 mod brouillons;
 mod csv;
+mod fenetre;
 mod pdf;
 mod pieces;
 mod sauvegardes;
@@ -281,6 +282,21 @@ pub fn run() {
                 // Sans lui, celui de Tauri reste : l'application démarre quand même.
                 let _ = menu_mac(app.handle()).and_then(|menu| app.set_menu(menu));
             }
+            #[cfg(target_os = "macos")]
+            {
+                // Provisoire : compare la mesure avec un vrai clic dans la page.
+                let page = tauri::Manager::get_webview_window(app, "main").unwrap();
+                std::thread::spawn(move || {
+                    let dormir = |s| std::thread::sleep(std::time::Duration::from_secs(s));
+                    dormir(8);
+                    let barre = fenetre::barre_de_titre(page.clone());
+                    println!("barre_de_titre {barre:?} dehors {:?} dedans {:?} echelle {:?}", page.outer_size(), page.inner_size(), page.scale_factor());
+                    let _ = page.eval("document.title='x';fetch('http://127.0.0.1:9/').catch(()=>0);window.__TAURI_INTERNALS__.invoke('plugin:window|set_title',{value:JSON.stringify([innerHeight,outerHeight,document.querySelector('.menubar').getBoundingClientRect().top])})");
+                    dormir(2);
+                    println!("page {:?}", page.title());
+                    std::process::exit(0);
+                });
+            }
             if let Ok(magasin) = pieces::magasin(app.handle()) {
                 cm_fichier::pieces::nettoyer(&magasin);
             }
@@ -292,6 +308,7 @@ pub fn run() {
             ouvrir_lien,
             ouvrir_adresse,
             systeme,
+            fenetre::barre_de_titre,
             brouillons::nouveau_brouillon,
             brouillons::retirer_brouillon,
             brouillons::fichier_present,
