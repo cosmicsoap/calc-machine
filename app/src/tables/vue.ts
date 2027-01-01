@@ -548,7 +548,20 @@ export class TableView {
     this.write(changes);
   }
 
-  private async pasteFromMenu() {
+  /** La colonne active peut recevoir une date. */
+  get takesDate() {
+    const column = this.columns[this.cursor.column];
+    return !!column && !column.formula && (column.type === "date" || column.type === "texte");
+  }
+
+  /** Écrit une date dans la cellule active, ou dans une nouvelle ligne. */
+  writeDate(text: string) {
+    if (!this.takesDate) return;
+    const row = this.rowAt(this.cursor.line) ?? this.table!.rows + 2;
+    this.write([{ row, column: this.columns[this.cursor.column].id, text }]);
+  }
+
+  async pasteFromMenu() {
     this.focus();
     const text = await navigator.clipboard.readText().catch(() => "");
     this.paste(text);

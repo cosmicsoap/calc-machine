@@ -5,7 +5,7 @@
 // disque moins d'une seconde plus tard.
 
 import * as files from "./fichiers";
-import { addRecent, recentFiles } from "./recents";
+import { addRecent, recentFiles, renameRecent } from "./recents";
 import { backupsFolder } from "./sauvegardes";
 import { newWorkbook, readWorkbook, type Workbook } from "./moteur";
 
@@ -176,6 +176,22 @@ export async function saveAs(doc: Doc, path: string) {
   notify();
   if (doc.version !== version) changed(doc);
   if (draft) await files.dropDraft(draft).catch(() => {});
+}
+
+/** Renomme le fichier, sur place. Rien ne s'écrit sous l'ancien nom pendant ce temps. */
+export async function rename(doc: Doc, name: string) {
+  await save(doc);
+  while (doc.writing) await doc.writing;
+  if (doc.state === "error") throw new Error(doc.error);
+  const old = doc.path;
+  const run = files.rename(old, name, backupsFolder() ?? "").then((path) => {
+    Object.assign(doc, { path, name: files.baseName(path) });
+    renameRecent(old, path);
+    remember();
+  });
+  doc.writing = run.catch(() => {}).finally(() => (doc.writing = null));
+  await run;
+  notify();
 }
 
 export const saveAll = () => Promise.all(docs.map((doc) => save(doc)));

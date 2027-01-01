@@ -294,6 +294,89 @@ await test("ouvrir un Excel crée une copie et annonce les pertes", async (page,
   assert.match(await page.textContent("#save-status"), /^Copie de « Ventes\.xlsx » · Brouillon/);
 });
 
+await test("renommer un classeur et le montrer dans son dossier", async (page, { type, k, menu, saved }) => {
+  const name = () => page.textContent("#file-name");
+  await type("A1", "budget");
+  // Un brouillon n'a pas de fichier : renommer l'enregistre.
+  await page.evaluate(() => (window.__dialog = "/moi/Budget.calc"));
+  await page.click("#file-name");
+  await page.waitForFunction(() => document.querySelector("#file-name").textContent === "Budget");
+  await menu("Fichier", "Renommer…");
+  assert.equal(await page.inputValue("#new-name"), "Budget");
+  await k.type("Budget 2027");
+  await k.press("Enter");
+  await page.waitForFunction(() => document.querySelector("#file-name").textContent === "Budget 2027");
+  await type("A2", "suite");
+  await page.waitForFunction(() => document.querySelector("#save-status").textContent === "Enregistré");
+  assert.deepEqual(await page.evaluate(() => [...window.__files.keys()]), ["/moi/Budget 2027.calc"]);
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("cm.recents"))), ["/moi/Budget 2027.calc"]);
+  await menu("Fichier", "Afficher dans le dossier");
+  assert.equal(await page.evaluate(() => window.__revealed), "/moi/Budget 2027.calc");
+  // Nom déjà pris : rien ne change.
+  await page.evaluate(() => window.__files.set("/moi/Pris.calc", new Uint8Array()));
+  await page.click("#file-name");
+  await k.type("Pris");
+  await k.press("Enter");
+  await page.waitForFunction(() => document.querySelector("#message-body").textContent.includes("existe déjà"));
+  await k.press("Enter");
+  assert.equal(await name(), "Budget 2027");
+});
+
+await test("coller sans mise en forme : valeurs entières, sans formule", async (page, { type, go, k, menu, content }) => {
+  await type("A1", "1234,56789", "=A1/3", "31/12/2026", "'007", '="a"&"b"');
+  await page.click("#name-box");
+  await go("A1:A5");
+  await k.press("Control+b");
+  await k.press("Control+c");
+  await go("C1");
+  await menu("Édition", "Coller sans mise en forme");
+  const pasted = async (c) => [await content(`${c}1`), await content(`${c}2`), await content(`${c}3`), await content(`${c}4`), await content(`${c}5`)];
+  await page.waitForTimeout(200);
+  const wanted = ["1234,56789", "411,52263", "31/12/2026", "'007", "'ab"];
+  assert.deepEqual(await pasted("C"), wanted);
+  const bold = () => page.locator('#toolbar [data-action="bold"]').evaluate((b) => b.className + b.getAttribute("aria-pressed"));
+  await go("A1");
+  const yes = await bold();
+  await go("C1");
+  assert.notEqual(await bold(), yes);
+  await k.press("Control+z");
+  assert.equal(await content("C2"), "");
+  // Le clavier, une seconde fois, après des modifications.
+  await go("E1");
+  await k.press("Control+Shift+V");
+  await page.waitForTimeout(200);
+  assert.deepEqual(await pasted("E"), wanted);
+});
+
+await test("zoom, plein écran et date du jour", async (page, { go, k, menu, content }) => {
+  const zoom = () => page.inputValue("#zoom");
+  await menu("Affichage", "Zoom", "Zoom avant");
+  assert.equal(await zoom(), "1.25");
+  await k.press("Control+-");
+  await k.press("Control+-");
+  assert.equal(await zoom(), "0.9");
+  await k.press("Control+0");
+  assert.equal(await zoom(), "1");
+  await menu("Affichage", "Zoom", "150 %");
+  assert.equal(await zoom(), "1.5");
+  await menu("Affichage", "Plein écran");
+  assert.equal(await page.evaluate(() => window.__fullscreen), true);
+  await k.press("F11");
+  await page.waitForFunction(() => window.__fullscreen === false);
+  const today = new Date().toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" });
+  await go("B2");
+  await menu("Insertion", "Date du jour");
+  assert.equal(await content("B2"), today);
+  await go("B3");
+  await k.press("Control+;");
+  assert.equal(await content("B3"), today);
+  // Dans une table : seulement là où une date a un sens.
+  await menu("Insertion", "Table");
+  await page.waitForSelector("#table-view:not([hidden])");
+  await k.press("Control+;");
+  await page.waitForFunction((t) => document.querySelector("#table-view").textContent.includes(t), today);
+});
+
 await test("fichiers récents", async (page, { type, saved, k, shown, menu }) => {
   const recents = async () => {
     await menu("Fichier");

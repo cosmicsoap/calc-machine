@@ -29,6 +29,14 @@ Les raccourcis sont écrits pour Mac (⌘). Sur Windows et Linux, utilisez **Ctr
 
 Tirez le petit carré en bas à droite de la sélection. Les formules s'adaptent à leur nouvelle place, et une suite comme 1, 2, 3 continue.
 
+### Coller sans mise en forme
+
+**Édition > Coller sans mise en forme** (⇧⌘V) ne garde que les valeurs copiées : les couleurs et le style de la cellule d'arrivée ne changent pas, et une formule est remplacée par son résultat.
+
+### Date du jour
+
+**Insertion > Date du jour** (⌘;) écrit la date d'aujourd'hui dans la cellule, et elle ne changera plus. Pour une date toujours à jour, écrivez `=AUJOURDHUI()`.
+
 ### Lignes et colonnes
 
 - Tirez le bord d'un en-tête pour changer une largeur ou une hauteur. Un **double-clic** sur ce bord l'ajuste au contenu.
@@ -229,6 +237,7 @@ L'aperçu suit vos choix. Le résultat se met à jour quand les données changen
 - **€**, **%** et **123** choisissent le format des nombres et des dates ; `,0←` et `,00→` retirent ou ajoutent une décimale. Le format change l'affichage, pas la valeur.
 - **Format > Effacer la mise en forme** (⌘\\) remet les cellules à zéro sans toucher à leur contenu.
 - La police de base est **Lexend**, comme dans Typing Machine.
+- **Affichage > Zoom** agrandit ou réduit la grille (⌘+ et ⌘-), et **Plein écran** lui donne toute la place.
 - **Affichage > Thème** passe en mode sombre. **Garder la grille blanche** n'assombrit que le reste de la fenêtre.
 
 ### Couleurs automatiques
@@ -251,6 +260,8 @@ Les règles des fichiers Excel sont reprises, et gardées à l'export.
 ### Enregistrement
 
 Calc machine **enregistre tout seul**, moins d'une seconde après chaque modification. Un classeur sans nom est gardé comme brouillon sur votre ordinateur. **Fichier > Enregistrer** (⌘S) lui donne un nom et un dossier, au format **.calc**. **Fichier > Fichiers récents** liste les derniers fichiers ouverts, avec leur dossier.
+
+**Fichier > Renommer…**, ou un clic sur le nom en haut de la fenêtre, change le nom du fichier sans le déplacer. Ses versions le suivent. **Afficher dans le Finder** (dans l'Explorateur sous Windows) ouvre le dossier où il se trouve.
 
 ### Historique des versions
 

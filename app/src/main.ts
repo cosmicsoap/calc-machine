@@ -59,6 +59,7 @@ import { nameVersion } from "./sauvegardes";
 import { changedOriginal, checkOriginals } from "./originaux";
 import { filesAt, readJoints, setFiles } from "./joints";
 import { JointTip, type JointCell } from "./feuilles/joint";
+import { plainValues } from "./valeurs";
 import { clearRecents, forgetRecent, recentFiles, splitPath } from "./recents";
 import { change as groupChange, readTables, tableFromRange } from "./tables";
 import { parseShown } from "./graphiques";
@@ -365,6 +366,24 @@ async function saveNow() {
   if (doc.draft) return saveAs();
   await docs.save(doc);
   if (doc.state === "error") showError(doc.error);
+}
+
+const revealLabel = isMac ? "Afficher dans le Finder" : isLinux ? "Afficher dans le dossier" : "Afficher dans l'Explorateur";
+
+/** Renomme le fichier du classeur, avec ses versions. Un brouillon n'a pas
+    encore de fichier à lui : l'enregistrer lui donne un nom. */
+async function renameDoc() {
+  if (guide.shown || document.querySelector("dialog[open]") || !editor.commit()) return;
+  const doc = docs.activeDoc();
+  if (doc.draft) return void saveAs();
+  const form = Object.assign(document.createElement("div"), { className: "list-form" });
+  form.innerHTML = '<label><span>Nouveau nom</span><input id="new-name" type="text" maxlength="200" spellcheck="false" autocomplete="off"></label>';
+  const field = form.querySelector("input")!;
+  field.value = doc.name;
+  const answer = ask("Renommer le classeur", [form], [["", "Annuler"], ["ok", "Renommer"]]);
+  field.select();
+  if ((await answer) !== "ok" || field.value.trim() === doc.name) return;
+  await docs.rename(doc, field.value).catch(showError);
 }
 
 async function saveAs(): Promise<boolean> {
@@ -1378,6 +1397,8 @@ let clip: {
   version: number;
   lists: ReturnType<typeof copyLists>;
   data: ReturnType<ReturnType<typeof book>["copyToClipboard"]>;
+  /** Les valeurs seules, lues au premier « Coller sans mise en forme ». */
+  plain?: string;
 } | null = null;
 
 function copy(cut: boolean): string {
@@ -1392,8 +1413,15 @@ function copy(cut: boolean): string {
 
 const sameText = (a: string, b: string) => a.replace(/\r\n?/g, "\n").trimEnd() === b.replace(/\r\n?/g, "\n").trimEnd();
 
-function paste(text: string) {
-  const own = clip && sameText(clip.text, text) ? clip : null;
+function paste(text: string, plain = false) {
+  let own = clip && sameText(clip.text, text) ? clip : null;
+  if (own && plain) {
+    // Classeur modifié ou fermé depuis : il reste le texte copié.
+    const same = docs.docs.includes(own.doc) && own.doc.version === own.version;
+    if (same) own.plain ??= plainValues(own.doc.workbook, own.sheet, own.data.range[0], own.data.range[1], own.text);
+    text = own.plain ?? text;
+    own = null;
+  }
   const selection = grid.selection;
   grid.change(() => {
     if (own) {
@@ -1437,11 +1465,11 @@ function copyFromMenu(cut: boolean) {
   document.execCommand(cut ? "cut" : "copy");
 }
 
-async function pasteFromMenu() {
+async function pasteFromMenu(plain = false) {
   editor.focus();
   const text = await navigator.clipboard.readText().catch(() => null);
-  if (text !== null) paste(text);
-  else if (clip) paste(clip.text);
+  if (text !== null) paste(text, plain);
+  else if (clip) paste(clip.text, plain);
 }
 
 // --- Menus --------------------------------------------------------------------------------------
@@ -1483,6 +1511,7 @@ const clipboardItems = (): MenuItem[] => [
   { label: "Couper", shortcut: "⌘X", action: () => copyFromMenu(true) },
   { label: "Copier", shortcut: "⌘C", action: () => copyFromMenu(false) },
   { label: "Coller", shortcut: "⌘V", action: () => void pasteFromMenu() },
+  { label: "Coller sans mise en forme", shortcut: "⇧⌘V", action: () => void pasteFromMenu(true) },
 ];
 
 function gridMenu(event: MouseEvent, hit: Hit) {
@@ -1516,6 +1545,41 @@ const setZoom = (zoom: number) => {
   editor.update();
   updateToolbar();
 };
+
+const ZOOM_STEPS = [...$<HTMLSelectElement>("zoom").options].map((o) => Number(o.value));
+
+/** Un cran de plus ou de moins, ou la taille réelle. */
+function stepZoom(direction: 1 | -1 | 0) {
+  const { zoom } = docs.activeDoc();
+  const next = direction === 0 ? 1 : direction > 0 ? ZOOM_STEPS.find((z) => z > zoom) : [...ZOOM_STEPS].reverse().find((z) => z < zoom);
+  if (next && next !== zoom) setZoom(next);
+}
+
+const zoomItems = (): MenuItem[] => {
+  const { zoom } = docs.activeDoc();
+  return [
+    { label: "Zoom avant", shortcut: "⌘+", disabled: zoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1], action: () => stepZoom(1) },
+    { label: "Zoom arrière", shortcut: "⌘-", disabled: zoom <= ZOOM_STEPS[0], action: () => stepZoom(-1) },
+    { label: "Taille réelle", shortcut: "⌘0", action: () => stepZoom(0) },
+    SEP,
+    ...ZOOM_STEPS.map((z) => ({ label: `${z * 100} %`, checked: z === zoom, action: () => setZoom(z) })),
+  ];
+};
+
+/** Écrit la date du jour, qui ne changera plus, dans la cellule active. */
+function insertDate() {
+  if (!editor.commit()) return;
+  const today = new Date().toLocaleDateString("fr-FR");
+  if (tableView.shown) return tableView.writeDate(today);
+  const { sheet, cursor } = grid;
+  const { row, column } = grid.mergedAt(cursor.row, cursor.column) ?? cursor;
+  grid.change(() => {
+    book().setUserInput(sheet, row, column, today);
+    grid.widenNumbers(grid.selection);
+  });
+}
+
+const dateItem = (): MenuItem => ({ label: "Date du jour", shortcut: "⌘;", disabled: tableView.shown && !tableView.takesDate, action: insertDate });
 
 function showPanel(on: boolean) {
   $("side-panel").hidden = !on;
@@ -1555,6 +1619,8 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       SEP,
       { label: "Enregistrer", shortcut: "⌘S", action: () => void saveNow() },
       { label: "Enregistrer sous…", shortcut: "⇧⌘S", action: () => void saveAs() },
+      { label: "Renommer…", action: () => void renameDoc() },
+      { label: revealLabel, disabled: docs.activeDoc().draft, action: () => void files.reveal(docs.activeDoc().path).catch(showError) },
       { label: "Exporter en Excel (.xlsx)…", action: () => void exportExcel() },
       { label: "Exporter en PDF…", shortcut: "⌘P", action: () => void exportPdf() },
       { label: "Exporter la feuille en CSV…", action: () => void exportCsv() },
@@ -1604,6 +1670,12 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
         },
         SEP,
         {
+          label: "Zoom",
+          submenu: zoomItems(),
+        },
+        { label: "Plein écran", shortcut: isMac ? "⌃⌘F" : "F11", checked: fullscreen, action: () => void toggleFullscreen() },
+        SEP,
+        {
           label: "Thème",
           submenu: [
             ...THEME_LABELS.map(([value, label]) => ({
@@ -1631,6 +1703,7 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       { label: "Graphique…", action: () => void newChart() },
       { label: "Tableau croisé…", action: () => void newPivot() },
       { label: "Somme", action: sum },
+      dateItem(),
       ...linkItems().slice(-1),
       noteItem(),
       joinItem(),
@@ -1708,12 +1781,12 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
 ];
 
 /** Actions utiles quand le guide est affiché à la place de la grille. */
-const WITH_GUIDE = ["Nouveau classeur", "Ouvrir…", "Fermer le classeur", "Feuilles du classeur", "Thème"];
+const WITH_GUIDE = ["Nouveau classeur", "Ouvrir…", "Fermer le classeur", "Feuilles du classeur", "Plein écran", "Thème"];
 const withGuide = (items: MenuItem[]) =>
   items.map((item) => (item.separator || WITH_GUIDE.includes(item.label ?? "") ? item : { ...item, submenu: undefined, disabled: true }));
 
 /** Menus d'une table ou d'un tableau de bord : les siens, et ce qui vaut pour tout le classeur. */
-const WITH_TABLE = ["Feuilles du classeur", "Thème", "Annuler", "Rétablir", "Feuille", "Table", "Tableau de bord", "Tableau croisé…"];
+const WITH_TABLE = ["Feuilles du classeur", "Plein écran", "Thème", "Annuler", "Rétablir", "Feuille", "Table", "Tableau de bord", "Tableau croisé…"];
 function tableMenu(view: { menus: (name: string) => MenuItem[] | null }, label: string, items: MenuItem[]): MenuItem[] {
   const own = view.menus(label);
   if (!own && label !== "Affichage") return items;
@@ -1721,6 +1794,7 @@ function tableMenu(view: { menus: (name: string) => MenuItem[] | null }, label: 
   const shared = items.filter((item) => WITH_TABLE.includes(item.label ?? "") && !has(item));
   // Un menu vide ne s'ouvrirait pas.
   if (own && !own.length && !shared.length) return [{ label: "Rien à régler ici", disabled: true }];
+  if (label === "Insertion" && view === tableView) own!.push(dateItem());
   return own && shared.length ? (label === "Insertion" ? [...own, SEP, ...shared] : [...shared, ...(own.length ? [SEP, ...own] : [])]) : (own ?? shared);
 }
 
@@ -1803,6 +1877,12 @@ for (const [id, path] of [["text-color", "font.color"], ["fill-color", "fill.col
   });
 }
 $("doc-new").addEventListener("click", newDoc);
+$("file-name").addEventListener("click", () => void renameDoc());
+$("file-name").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  e.preventDefault();
+  void renameDoc();
+});
 $("sheet-add").addEventListener("click", () =>
   popup($("sheet-add"), [
     { label: "Feuille", detail: "Une page libre, pour écrire et calculer où vous voulez", action: () => panel.add() },
@@ -1821,7 +1901,18 @@ let taken = { key: "", time: 0 };
 document.addEventListener("keydown", (e) => {
   const main = isMac ? e.metaKey : e.ctrlKey;
   if (!main || e.altKey || document.querySelector("dialog[open]")) return;
+  // ⌃⌘F, pris par le menu du Mac : plein écran, pas la recherche.
+  if (isMac && e.ctrlKey) return;
   const key = e.key.toLowerCase();
+  // « 0 » se reconnaît à sa place (« à » sur un clavier français), « = » est la
+  // touche « + » sans Maj.
+  const step = key === "+" || key === "=" ? 1 : key === "-" ? -1 : !e.shiftKey && /^(Digit|Numpad)0$/.test(e.code) ? 0 : null;
+  if (step !== null) {
+    e.preventDefault();
+    closeMenus();
+    if (!guide.shown && !special() && editor.commit()) stepZoom(step);
+    return;
+  }
   const inOther = e.target instanceof HTMLElement && e.target.matches("[contenteditable], input, select");
   const everywhere: Record<string, () => void> = {
     n: newDoc,
@@ -1847,14 +1938,35 @@ document.addEventListener("keydown", (e) => {
     k: () => void editLink(),
   };
   if (e.shiftKey) inGrid.l = toggleFilter;
+  if (e.shiftKey) inGrid.v = () => void pasteFromMenu(true);
   if (special()) for (const k of Object.keys(inGrid)) if (k !== "z" && k !== "y") delete inGrid[k];
+  // Dans une table, coller ne reprend jamais la mise en forme.
+  if (tableView.shown && e.shiftKey) inGrid.v = () => void tableView.pasteFromMenu();
   let action = everywhere[key];
   if (!action && !editor.editing && !inOther && !guide.shown) action = key === "x" && e.shiftKey && !special() ? () => toggle("font.strike") : inGrid[key];
+  if (key === ";" && !editor.editing && !inOther && !guide.shown && (!special() || tableView.takesDate)) action = insertDate;
   if (!action) return;
   e.preventDefault();
   if (e.isTrusted) taken = { key, time: Date.now() };
   closeMenus();
   action();
+});
+
+let fullscreen = false;
+const readFullscreen = async () => {
+  fullscreen = await getCurrentWindow().isFullscreen().catch(() => false);
+};
+async function toggleFullscreen() {
+  await readFullscreen();
+  await getCurrentWindow().setFullscreen(!fullscreen).catch(showError);
+  await readFullscreen();
+}
+// Aussi après une sortie demandée au système.
+window.addEventListener("resize", () => void readFullscreen());
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "F11" || isMac) return;
+  e.preventDefault();
+  void toggleFullscreen();
 });
 
 document.addEventListener("keydown", (e) => {
@@ -1918,8 +2030,7 @@ async function dropped(paths: string[], at: { x: number; y: number }) {
     if (!inTable && paths.every(files.canOpen)) {
       const cell = rangeName({ r1: target.row, c1: target.column, r2: target.row, c2: target.column });
       const answer = await ask(paths.length > 1 ? "Ouvrir ou joindre ces fichiers ?" : `Ouvrir ou joindre « ${splitPath(paths[0]).name} » ?`, `L'ouvrir l'affiche dans un nouvel onglet. Le joindre en garde une copie dans la cellule ${cell}, à consulter.`, [
-        ["join", `Joindre à ${cell}`],
-        ["open", "Ouvrir"],
+        ...(paths.every((p) => /\.txt$/i.test(p)) ? [["open", "Ouvrir"], ["join", `Joindre à ${cell}`]] : [["join", `Joindre à ${cell}`], ["open", "Ouvrir"]]) as [string, string][],
       ]);
       if (answer === "open") return await open();
       if (answer !== "join") return;

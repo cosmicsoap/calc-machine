@@ -144,13 +144,7 @@ fn copier(racine: &Path, classeur: &Path, date: &str) -> Result<(), Erreur> {
     let dossier = dossier(racine, classeur);
     let du_jour = dossier.join(date);
     std::fs::create_dir_all(&du_jour)?;
-    std::fs::write(
-        dossier.join("origine.txt"),
-        format!(
-            "Sauvegardes de sécurité de Calc machine pour :\n{}\n",
-            classeur.display()
-        ),
-    )?;
+    noter_l_origine(&dossier, classeur)?;
     let copie = du_jour.join(classeur.file_name().unwrap_or_default());
     let provisoire = du_jour.join(".copie-en-cours");
     dupliquer(classeur, &provisoire)?;
@@ -265,6 +259,53 @@ pub fn oublier(racine: &Path, classeur: &Path, copie: &Path) -> Result<(), Erreu
 
 fn introuvable() -> Erreur {
     std::io::Error::new(std::io::ErrorKind::NotFound, "cette version n'existe plus").into()
+}
+
+/// Fait suivre ses copies à un classeur renommé. Ce qui ne peut pas être
+/// déplacé reste à l'ancien nom. Les copies d'un ancien classeur du même nom
+/// sont gardées, et passent avant.
+pub fn renommer(racine: &Path, ancien: &Path, nouveau: &Path) {
+    let (de, vers) = (dossier(racine, ancien), dossier(racine, nouveau));
+    let (Some(avant), Some(apres)) = (ancien.file_name(), nouveau.file_name()) else {
+        return;
+    };
+    if de == vers || !de.is_dir() {
+        return;
+    }
+    let deplacer = |genre: &str, noms: Vec<String>| {
+        let (de, vers) = (de.join(genre), vers.join(genre));
+        for nom in noms {
+            let (source, cible) = (de.join(&nom), vers.join(&nom));
+            if cible.exists()
+                || std::fs::create_dir_all(&vers).is_err()
+                || std::fs::rename(&source, &cible).is_err()
+            {
+                continue;
+            }
+            let _ = std::fs::rename(cible.join(avant), cible.join(apres));
+        }
+        let _ = std::fs::remove_dir(&de); // seulement s'il est vide
+    };
+    deplacer("heures", moments(&de.join("heures")));
+    deplacer("versions", moments(&de.join("versions")));
+    deplacer("", jours(&de));
+    if vers.is_dir() {
+        let _ = noter_l_origine(&vers, nouveau);
+    }
+    if dossiers(&de, |nom| nom != "origine.txt").is_empty() {
+        let _ = std::fs::remove_file(de.join("origine.txt"));
+        let _ = std::fs::remove_dir(&de);
+    }
+}
+
+fn noter_l_origine(dossier: &Path, classeur: &Path) -> std::io::Result<()> {
+    std::fs::write(
+        dossier.join("origine.txt"),
+        format!(
+            "Sauvegardes de sécurité de Calc machine pour :\n{}\n",
+            classeur.display()
+        ),
+    )
 }
 
 /// Les 14 derniers jours, puis le dernier jour de chacun des 12 mois d'avant.
@@ -398,6 +439,30 @@ mod tests {
         ] {
             assert_eq!(est_un_moment(nom), bon, "{nom}");
         }
+    }
+
+    #[test]
+    fn les_copies_suivent_un_classeur_renomme() {
+        let d = essai("renommer");
+        let (racine, a, b) = (d.join("Sauvegardes"), d.join("A.calc"), d.join("B.calc"));
+        crate::enregistrer(&a, &classeur()).unwrap();
+        apres(&racine, &a).unwrap();
+        nommer(&racine, &a, None, "Avant").unwrap();
+        renommer(&racine, &a, &b);
+        assert!(lister(&racine, &a).is_empty() && !dossier(&racine, &a).exists());
+        let copies = lister(&racine, &b);
+        assert_eq!(copies.len(), 2);
+        assert!(
+            copies.iter().any(|c| c.nom == "Avant")
+                && copies.iter().all(|c| lire(&c.chemin).is_ok())
+        );
+        // « B » a déjà une copie du jour : celle de « A » reste à sa place.
+        apres(&racine, &a).unwrap();
+        renommer(&racine, &a, &b);
+        assert_eq!(
+            (lister(&racine, &a).len(), lister(&racine, &b).len()),
+            (1, 2)
+        );
     }
 
     #[test]

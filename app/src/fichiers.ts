@@ -68,6 +68,10 @@ export const titleBarHeight = () => invoke<number>("barre_de_titre");
 
 export const newDraft = () => invoke<string>("nouveau_brouillon");
 export const dropDraft = (path: string) => invoke<void>("retirer_brouillon", { chemin: path });
+/** Renomme un classeur et ses sauvegardes. Renvoie son nouveau chemin. */
+export const rename = (path: string, name: string, backups: string) => invoke<string>("renommer", { chemin: path, nom: name, sauvegardes: backups });
+/** Montre le fichier dans son dossier. */
+export const reveal = (path: string) => invoke<void>("montrer_fichier", { chemin: path });
 export const exists = (path: string) => invoke<boolean>("fichier_present", { chemin: path });
 
 const OPENED = ["calc", "xlsx", "xlsm", "csv", "tsv", "txt"];

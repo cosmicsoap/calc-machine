@@ -99,6 +99,21 @@
         case "retirer_brouillon":
           files.delete(args.chemin);
           return;
+        case "renommer": {
+          const path = args.chemin.replace(/[^/]+$/, `${args.nom.trim()}.calc`);
+          if (files.has(path)) throw `Un fichier « ${args.nom}.calc » existe déjà dans ce dossier.`;
+          files.set(path, files.get(args.chemin));
+          files.delete(args.chemin);
+          return path;
+        }
+        case "montrer_fichier":
+          window.__revealed = args.chemin;
+          return;
+        case "plugin:window|is_fullscreen":
+          return !!window.__fullscreen;
+        case "plugin:window|set_fullscreen":
+          window.__fullscreen = args.value;
+          return;
         case "barre_de_titre":
           return window.__titleBar ?? 0;
         case "fichier_present":

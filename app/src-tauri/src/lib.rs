@@ -10,6 +10,7 @@ mod fenetre;
 mod origines;
 mod pdf;
 mod pieces;
+mod renommer;
 mod sauvegardes;
 
 use std::path::Path;
@@ -307,6 +308,8 @@ pub fn run() {
             origines::recopier_original,
             pieces::ouvrir_piece,
             pieces::copier_piece,
+            renommer::renommer,
+            renommer::montrer_fichier,
             sauvegardes::dossier_sauvegardes,
             sauvegardes::lister_sauvegardes,
             sauvegardes::montrer_sauvegardes,
