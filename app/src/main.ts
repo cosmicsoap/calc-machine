@@ -94,6 +94,10 @@ function mayChange() {
       ["", "Fermer"],
       ["copy", "Enregistrer une copie…"],
     ]).then((answer) => answer === "copy" && saveAs());
+    // Un mot tapé puis Entrée : la touche ne doit pas fermer le message aussitôt.
+    const early = (e: KeyboardEvent) => e.key !== "Escape" && document.querySelector("dialog[open]") && (e.preventDefault(), e.stopPropagation());
+    document.addEventListener("keydown", early, true);
+    setTimeout(() => document.removeEventListener("keydown", early, true), 800);
   }
   return false;
 }

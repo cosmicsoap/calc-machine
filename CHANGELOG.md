@@ -13,6 +13,7 @@
 - **Fichier > Fichiers récents** liste les derniers fichiers ouverts, avec leur dossier.
 - **Fichiers joints** : un clic sur le nom d'un fichier l'ouvre, et une case vide propose **+ Joindre** au survol. Le clic droit permet d'en ajouter ou d'en retirer.
 - **Excel** : l'export dit ce que le fichier ne garde pas, et un classeur ouvert depuis un fichier Excel ou CSV affiche le nom de ce fichier à côté de son titre.
+- Corrections : un **style** n'agrandit plus les lignes d'un pixel, et le message d'un fichier **en consultation** reste affiché si vous tapez Entrée aussitôt.
 - Corrections : un double-clic sur un **fichier joint** n'ouvrait rien. Sur **Mac**, un fichier glissé sur une table se joint à la ligne survolée, et non à celle d'en dessous. L'**historique des versions** ne compte plus les lignes restées vides. Dans une **règle de couleur**, les suggestions ne cachent plus les couleurs à l'ouverture. Le bord droit du **calendrier** ne passe plus sous la barre de défilement.
 
 ## 31 décembre 2026

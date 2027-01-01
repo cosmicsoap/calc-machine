@@ -28,6 +28,8 @@ import { placeChart } from "../graphiques";
 import type { ChartZone } from "./trace-graphique";
 import { BOX, DARK, LIGHT, PADDING, Painter, type ShownChart, UI_FONT, fontOf, lineHeight } from "./dessin";
 
+/** Un texte ordinaire tient dans une ligne ordinaire (25), sans l'agrandir. */
+const ROW_GAP = 5;
 export { fontOf, lineHeight };
 
 const HEADER_H = 24;
@@ -1006,7 +1008,7 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
           this.ctx.font = fontOf(style);
           const width = this.columns.sizeOf(c) - 2 * PADDING;
           const lines = this.lines(this.book.getFormattedCellValue(sheet, row, c), style, width);
-          height = Math.max(height, Math.ceil(lines.length * lineHeight(style)) + 6);
+          height = Math.max(height, Math.ceil(lines.length * lineHeight(style)) + ROW_GAP);
         }
         if (height !== this.rows.sizeOf(row)) this.book.setRowsHeight(sheet, row, row, height);
       }
@@ -1025,7 +1027,7 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
         for (const row of book.getRowsWithData(sheet, c)) {
           if (!left--) return;
           const { style } = book.getCellStyle(sheet, row, c);
-          const height = Math.ceil(lineHeight(style)) + 6;
+          const height = Math.ceil(lineHeight(style)) + ROW_GAP;
           const now = book.getRowHeight(sheet, row);
           // Une ligne masquée le reste.
           if (now && height > now) book.setRowsHeight(sheet, row, row, height);

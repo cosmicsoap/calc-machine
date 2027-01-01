@@ -360,6 +360,11 @@ await test("styles : appliquer, modifier partout, créer, supprimer", async (pag
   const before = await look("A3");
   await go("A3:B3");
   await menu("Format", "Styles", "Total");
+  const height = () => page.evaluate(() => getComputedStyle(document.querySelector(".cell-editor")).height);
+  const row = async () => (await go("A3"), height());
+  const tall = await row();
+  await go("A9");
+  assert.equal(tall, await height(), "un style de taille ordinaire n'agrandit pas la ligne");
   assert.notEqual(await look("B3"), before);
   await page.locator(".tab-row").first().waitFor();
   // Une colonne entière : le format des nombres, sans toucher au reste.
@@ -1793,7 +1798,8 @@ await test("un classeur ou un CSV joint s'ouvre ici, en consultation", async (pa
   assert.equal(await content("A1"), "contenu");
   await k.press("Escape");
   await go("A1");
-  await k.type("x");
+  await k.type("xyz");
+  await k.press("Enter");
   await page.locator("#message-title", { hasText: "consultation" }).waitFor();
   await k.press("Escape");
   assert.equal(await content("A1"), "contenu");
