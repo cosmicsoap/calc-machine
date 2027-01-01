@@ -59,6 +59,7 @@ import { nameVersion } from "./sauvegardes";
 import { changedOriginal, checkOriginals } from "./originaux";
 import { filesAt, readJoints, setFiles } from "./joints";
 import { JointTip, type JointCell } from "./feuilles/joint";
+import { fillPaper } from "./feuilles/papier";
 import { plainValues } from "./valeurs";
 import { clearRecents, forgetRecent, recentFiles, splitPath } from "./recents";
 import { change as groupChange, readTables, tableFromRange } from "./tables";
@@ -433,6 +434,22 @@ async function exportCsv() {
   try {
     await files.writeCsv(path, withBoardsWritten(book()).toBytes(), sheet, choice.separator, choice.shown);
     await ask("Fichier CSV enregistré", `La feuille « ${name} » est copiée dans « ${files.baseName(path)}.csv ».`, [["", "Fermer"]]);
+  } catch (error) {
+    showError(error);
+  }
+}
+
+/** Ouvre la fenêtre d'impression du système. */
+async function printDoc() {
+  if (!editor.commit()) return;
+  const choice = await askPdfOptions(ask, book(), grid.sheet, grid.selection, true);
+  if (!choice) return;
+  try {
+    const pages = layOut(withBoardsWritten(book()), docs.activeDoc().name, choice.jobs, choice.options);
+    if (!pages) return showError("Il n'y a rien à imprimer : la feuille est vide.");
+    if (await files.printPages(pages)) return;
+    fillPaper(pages);
+    await files.printWindow();
   } catch (error) {
     showError(error);
   }
@@ -1622,8 +1639,10 @@ const MENUS: { label: string; items: () => MenuItem[] }[] = [
       { label: "Renommer…", action: () => void renameDoc() },
       { label: revealLabel, disabled: docs.activeDoc().draft, action: () => void files.reveal(docs.activeDoc().path).catch(showError) },
       { label: "Exporter en Excel (.xlsx)…", action: () => void exportExcel() },
-      { label: "Exporter en PDF…", shortcut: "⌘P", action: () => void exportPdf() },
+      { label: "Exporter en PDF…", shortcut: "⇧⌘P", action: () => void exportPdf() },
       { label: "Exporter la feuille en CSV…", action: () => void exportCsv() },
+      SEP,
+      { label: "Imprimer…", shortcut: "⌘P", action: () => void printDoc() },
       SEP,
       { label: "Historique des versions…", action: () => void openHistory() },
       { label: "Sauvegardes de sécurité…", action: () => void openBackups() },
@@ -1925,7 +1944,7 @@ document.addEventListener("keydown", (e) => {
   };
   if (guide.shown) delete everywhere.s;
   // Sans quoi le navigateur imprimerait la fenêtre.
-  everywhere.p = () => (guide.shown ? undefined : void exportPdf());
+  everywhere.p = () => (guide.shown ? undefined : void (e.shiftKey ? exportPdf() : printDoc()));
   if (!guide.shown) everywhere.f = () => (boardView.shown ? undefined : tableView.shown ? tableView.focusSearch() : void (editor.commit() && finder.open()));
   const inGrid: Record<string, () => void> = {
     z: () => undo(e.shiftKey),

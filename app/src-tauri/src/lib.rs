@@ -303,6 +303,8 @@ pub fn run() {
             csv::exporter_csv,
             pdf::exporter_pdf,
             pdf::ouvrir_pdf,
+            pdf::imprimer,
+            pdf::imprimer_fenetre,
             origines::joindre,
             origines::originaux_changes,
             origines::recopier_original,

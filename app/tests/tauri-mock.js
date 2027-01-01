@@ -71,6 +71,12 @@
         case "exporter_pdf":
           window.__pdf = JSON.parse(new TextDecoder().decode(args));
           return;
+        case "imprimer":
+          window.__pdf = JSON.parse(new TextDecoder().decode(args));
+          return !!window.__mac;
+        case "imprimer_fenetre":
+          window.__printed = true;
+          return;
         case "joindre":
           return args.chemins.map((c, i) => ({ id: `pj-${String(i + c.length).repeat(64).slice(0, 64)}`, nom: c.split("/").pop() }));
         case "originaux_changes":

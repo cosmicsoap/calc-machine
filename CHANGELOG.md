@@ -1,5 +1,6 @@
 ## 1er janvier 2027
 
+- **Fichier > Imprimer…** (⌘P) imprime directement, avec les mêmes réglages que l'export en PDF, qui passe à ⇧⌘P.
 - **Fichier > Renommer…**, ou un clic sur le nom du classeur, renomme son fichier et garde ses versions. **Afficher dans le Finder** ouvre son dossier.
 - **Coller sans mise en forme** (⇧⌘V) ne colle que les valeurs, et **Insertion > Date du jour** (⌘;) écrit la date d'aujourd'hui.
 - Le menu **Affichage** a le **zoom** (⌘+, ⌘-, ⌘0) et le **plein écran**.

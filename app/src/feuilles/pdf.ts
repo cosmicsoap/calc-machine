@@ -1,4 +1,4 @@
-// Fenêtre Fichier > Exporter en PDF…
+// Fenêtre Fichier > Imprimer… et Exporter en PDF…
 
 import { rangeName, type Range, type Workbook } from "../moteur";
 import { PAPERS, type PrintJob, type PrintOptions } from "./impression";
@@ -16,8 +16,8 @@ function remembered(): PrintOptions {
   }
 }
 
-/** Demande quoi exporter et comment. `null` si on renonce. */
-export async function askPdfOptions(ask: Ask, book: Workbook, sheet: number, selection: Range): Promise<{ jobs: PrintJob[]; options: PrintOptions } | null> {
+/** Demande quoi imprimer ou exporter, et comment. `null` si on renonce. */
+export async function askPdfOptions(ask: Ask, book: Workbook, sheet: number, selection: Range, print = false): Promise<{ jobs: PrintJob[]; options: PrintOptions } | null> {
   const sheets = book.getWorksheetsProperties();
   const visible = sheets.flatMap((s, i) => (s.state === "visible" ? [i] : []));
   const several = selection.r1 !== selection.r2 || selection.c1 !== selection.c2;
@@ -69,9 +69,9 @@ export async function askPdfOptions(ask: Ask, book: Workbook, sheet: number, sel
   lines.append(grid, " Quadrillage");
   form.append(lines);
 
-  const answer = await ask("Exporter en PDF", [form], [
+  const answer = await ask(print ? "Imprimer" : "Exporter en PDF", [form], [
     ["", "Annuler"],
-    ["ok", "Exporter…"],
+    ["ok", print ? "Imprimer…" : "Exporter…"],
   ]);
   if (answer !== "ok") return null;
   const options = {

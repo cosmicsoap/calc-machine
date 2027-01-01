@@ -1137,3 +1137,43 @@ html[data-theme="dark"] .chart-preview {
   display: flex;
   gap: 18px;
 }
+
+/* Impression : seules les pages préparées par papier.ts sortent. */
+#paper {
+  display: none;
+}
+
+@media print {
+  html,
+  body {
+    display: block;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    background: white;
+  }
+
+  body > :not(#paper) {
+    display: none !important;
+  }
+
+  #paper {
+    display: block;
+  }
+
+  .paper-page {
+    overflow: hidden;
+    break-after: page;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .paper-page:last-child {
+    break-after: auto;
+  }
+
+  .paper-page svg {
+    display: block;
+    white-space: pre;
+  }
+}

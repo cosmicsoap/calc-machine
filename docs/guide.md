@@ -302,7 +302,7 @@ Un fichier **.csv** est un tableau en simple texte, que presque tous les logicie
 
 ## PDF et impression
 
-**Fichier > Exporter en PDF…** (⌘P) met la feuille en pages. Pour imprimer, ouvrez ensuite le PDF et imprimez-le.
+**Fichier > Imprimer…** (⌘P) met la feuille en pages, puis ouvre la fenêtre d'impression de l'ordinateur. **Fichier > Exporter en PDF…** (⇧⌘P) fait les mêmes pages dans un fichier.
 
 - **Contenu** : la feuille, la sélection ou toutes les feuilles.
 - **Taille** : la feuille est réduite pour tenir en largeur, réduite pour tenir sur une page, ou laissée à sa taille réelle, sur plusieurs pages côte à côte s'il le faut.

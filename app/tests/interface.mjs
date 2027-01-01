@@ -3,6 +3,7 @@
 // Navigateur : celui de Playwright, ou CHROME=/chemin/du/navigateur.
 
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { preview } from "vite";
@@ -465,7 +466,7 @@ await test("PDF : pages, titres répétés, sélection", async (page, { go, k, m
   await menu("Affichage", "Figer", "La première ligne");
   const make = async (options) => {
     await page.evaluate(() => ((window.__pdf = null), (window.__dialog = "/moi/Liste")));
-    await k.press("Control+p");
+    await k.press("Control+Shift+P");
     await page.waitForSelector(".pdf-form");
     for (const [id, value] of Object.entries(options)) await page.selectOption(`#pdf-${id}`, value);
     await page.click("#message button.primary");
@@ -491,6 +492,39 @@ await test("PDF : pages, titres répétés, sélection", async (page, { go, k, m
   assert.equal(rest.length, 0);
   assert.deepEqual(part.texts, ["Élodie 0", "31/12/2026", "Élodie 1", "31/12/2026"]);
   assert.ok(part.largeur > part.hauteur);
+});
+
+await test("imprimer : mêmes pages, une par feuille de papier", async (page, { go, k }) => {
+  const lines = ["Nom & co\tDate", ...Array.from({ length: 80 }, (_, i) => `<Élodie> ${i}\t31/12/2026`)];
+  await page.evaluate((t) => navigator.clipboard.writeText(t), lines.join("\n"));
+  await go("A1");
+  await k.press("Control+v");
+  await k.press("Control+b");
+  const print = async (orientation) => {
+    await page.evaluate(() => (window.__printed = window.__pdf = null));
+    await k.press("Control+p");
+    await page.waitForSelector(".pdf-form");
+    await page.selectOption("#pdf-orientation", orientation);
+    await page.click("#message button.primary");
+    await page.waitForFunction(() => window.__pdf);
+    await page.waitForTimeout(100);
+    return page.evaluate(() => !!window.__printed);
+  };
+  // Le Mac imprime le PDF lui-même.
+  await page.evaluate(() => (window.__mac = true));
+  assert.equal(await print("portrait"), false);
+  assert.equal(await page.locator("#paper").count(), 0);
+  await page.evaluate(() => (window.__mac = false));
+  for (const [orientation, count] of [["portrait", 2], ["landscape", 3]]) {
+    assert.equal(await print(orientation), true);
+    assert.equal(await page.locator("#paper svg:visible").count(), 0, "rien à l'écran");
+    const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+    if (IMAGES) writeFileSync(`${IMAGES}/papier-${orientation}.pdf`, pdf);
+    const sizes = [...pdf.toString("latin1").matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)].map((m) => Number(m[1]) > Number(m[2]));
+    assert.equal(sizes.length, await page.locator(".paper-page").count());
+    assert.ok(sizes.length >= count && sizes.every((wide) => wide === (orientation === "landscape")), String(sizes));
+    assert.ok((await page.locator("#paper text").allTextContents()).includes("<Élodie> 79"));
+  }
 });
 
 await test("sauvegardes : versions, comparaison, retour, dossier et réglage", async (page, { type, saved, k, shown, menu }) => {

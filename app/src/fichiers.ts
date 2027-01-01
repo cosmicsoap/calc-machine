@@ -132,4 +132,8 @@ export const askPdf = async (name: string) =>
 /** Écrit des pages décrites par feuilles/impression.ts. */
 export const writePdf = (path: string, pages: object) =>
   invoke<void>("exporter_pdf", new TextEncoder().encode(JSON.stringify(pages)), { headers: { chemin: encodeURIComponent(path) } });
+/** Imprime ces pages. Faux si le système ne le fait pas lui-même. */
+export const printPages = (pages: object) => invoke<boolean>("imprimer", new TextEncoder().encode(JSON.stringify(pages)));
+/** Imprime ce que montre la fenêtre. */
+export const printWindow = () => invoke<void>("imprimer_fenetre");
 export const showPdf = (path: string) => invoke<void>("ouvrir_pdf", { chemin: path });
