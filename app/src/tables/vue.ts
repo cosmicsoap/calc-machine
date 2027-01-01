@@ -443,7 +443,7 @@ export class TableView {
         label: name,
         action: open,
         submenu: [
-          { label: "Ouvrir", disabled: !id, action: open },
+          { label: "Consulter", disabled: !id, action: open },
           { label: "Enregistrer une copie…", disabled: !id, action: () => this.host.files.save({ id: id!, nom: name }) },
           { label: "Retirer", action: remove },
         ],

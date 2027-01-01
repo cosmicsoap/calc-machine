@@ -166,7 +166,7 @@ Le type **Liens vers plusieurs lignes** en accepte autant que voulu : les partic
 
 ### Fichiers joints
 
-Une colonne de type **Fichiers joints** garde des documents avec la ligne : un contrat, une photo. Glissez un fichier sur la ligne pour le joindre, ou cliquez sur **+ Joindre**, qui apparaît dans une case vide au survol. Un clic sur le nom d'un fichier l'ouvre avec votre logiciel habituel. Un clic droit, ou Entrée, permet d'en ajouter d'autres, d'en enregistrer une copie ou de les retirer. Ils sont copiés dans le classeur, qui grossit d'autant : 50 Mo au plus par fichier. L'export Excel ou CSV n'en garde que les noms.
+Une colonne de type **Fichiers joints** garde des documents avec la ligne : un contrat, une photo. Glissez un fichier sur la ligne pour le joindre, ou cliquez sur **+ Joindre**, qui apparaît dans une case vide au survol. Un clic sur le nom d'un fichier l'ouvre avec votre logiciel habituel, **en consultation seule** : c'est une copie verrouillée, ni l'original ni le classeur ne risquent d'être modifiés par erreur. Pour travailler dessus, enregistrez-en une copie. Un clic droit, ou Entrée, permet d'en ajouter d'autres, d'en enregistrer une copie ou de les retirer. Ils sont copiés dans le classeur, qui grossit d'autant : 50 Mo au plus par fichier. L'export Excel ou CSV n'en garde que les noms.
 
 ### Mettre à jour depuis un fichier
 

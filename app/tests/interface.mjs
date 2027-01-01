@@ -1538,7 +1538,7 @@ await test("table : fichiers joints", async (page, t) => {
   await k.press("Enter");
   await page.locator(".menu-item", { hasText: "devis.pdf" }).hover();
   if (process.env.IMAGES) await page.screenshot({ path: `${process.env.IMAGES}/fichiers.png` });
-  await page.locator(".menu-item:visible", { hasText: "Ouvrir" }).last().click();
+  await page.locator(".menu-item:visible", { hasText: "Consulter" }).last().click();
   assert.equal(await page.evaluate(() => window.__piece.nom), "devis.pdf");
   await k.press("Enter");
   await page.locator(".menu-item", { hasText: "été.png" }).hover();

@@ -1,5 +1,6 @@
 ## 1er janvier 2027
 
+- Un **fichier joint** s'ouvre en consultation seule, pour ne pas croire y enregistrer des changements. **Enregistrer une copie…** en donne une version modifiable.
 - Sur **Mac**, un fichier glissé sur une table se joint bien à la ligne survolée : la correction précédente ne suffisait pas.
 - **Fichier > Fichiers récents** liste les derniers fichiers ouverts, avec leur dossier.
 - **Fichiers joints** : un clic sur le nom d'un fichier l'ouvre, et une case vide propose **+ Joindre** au survol. Le clic droit permet d'en ajouter ou d'en retirer.

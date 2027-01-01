@@ -26,7 +26,7 @@ export function chip(column: Column, value: string) {
 function fileChip(column: Column, name: string) {
   const known = !!column.files?.[name];
   const el = element("span", known ? "tv-chip tv-file" : "tv-chip tv-file invalid", name);
-  el.title = known ? `Ouvrir « ${name} »` : "Ce nom a été écrit : aucun fichier n'est joint";
+  el.title = known ? `Consulter « ${name} »` : "Ce nom a été écrit : aucun fichier n'est joint";
   return el;
 }
 

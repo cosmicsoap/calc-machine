@@ -158,7 +158,9 @@ const SURS: &[&str] = &[
     "avi", "zip", "calc", "ics", "vcf", "eml",
 ];
 
-/// Copie une pièce sous son vrai nom, pour l'ouvrir avec un autre logiciel.
+/// Copie une pièce sous son vrai nom, pour l'ouvrir avec un autre logiciel. La
+/// copie est en lecture seule : ce qu'on y changerait n'irait pas dans le
+/// classeur, le logiciel doit donc le dire au lieu de l'enregistrer.
 pub fn preparer(dossier: &Path, id: &str, nom: &str, contenu: &[u8]) -> Result<PathBuf, Erreur> {
     let nom = Path::new(nom)
         .file_name()
@@ -177,8 +179,30 @@ pub fn preparer(dossier: &Path, id: &str, nom: &str, contenu: &[u8]) -> Result<P
     let dossier = dossier.join(&id[..DEBUT.len() + 12]);
     std::fs::create_dir_all(&dossier)?;
     let chemin = dossier.join(nom);
+    if std::fs::read(&chemin).is_ok_and(|deja| deja == contenu) {
+        verrouiller(&chemin, true)?;
+        return Ok(chemin);
+    }
+    if chemin.exists() {
+        // Windows n'efface pas un fichier en lecture seule.
+        verrouiller(&chemin, false)?;
+        std::fs::remove_file(&chemin)?;
+    }
     std::fs::write(&chemin, contenu)?;
+    verrouiller(&chemin, true)?;
     Ok(chemin)
+}
+
+fn verrouiller(chemin: &Path, oui: bool) -> std::io::Result<()> {
+    let mut droits = std::fs::metadata(chemin)?.permissions();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        droits.set_mode(if oui { 0o400 } else { 0o600 });
+    }
+    #[cfg(not(unix))]
+    droits.set_readonly(oui);
+    std::fs::set_permissions(chemin, droits)
 }
 
 #[cfg(test)]
@@ -231,6 +255,14 @@ mod tests {
         let id = nommer(b"x");
         let p = preparer(&d, &id, "../../devis été.PDF", b"x").unwrap();
         assert!(p.starts_with(&d) && p.ends_with("devis été.PDF"));
+        // En lecture seule, même rouverte ou remise en état.
+        let verrou = || std::fs::metadata(&p).unwrap().permissions().readonly();
+        assert!(verrou());
+        preparer(&d, &id, "devis été.PDF", b"x").unwrap();
+        verrouiller(&p, false).unwrap();
+        std::fs::write(&p, b"change").unwrap();
+        preparer(&d, &id, "devis été.PDF", b"x").unwrap();
+        assert!(verrou() && std::fs::read(&p).unwrap() == b"x");
         for nom in ["a.exe", "a.command", "a.html", "sans extension", ".."] {
             assert!(preparer(&d, &id, nom, b"x").is_err(), "{nom}");
         }
