@@ -1209,6 +1209,9 @@ await test("couleurs automatiques : ajouter, modifier, supprimer, barres", async
   await page.click("#message button[value=add]");
   await page.selectOption("#color-column", "");
   await page.selectOption("#color-condition", "plus");
+  assert.equal(await page.getAttribute("#color-value", "list"), null);
+  await page.press("#color-value", "a");
+  assert.equal(await page.getAttribute("#color-value", "list"), "color-known");
   await page.fill("#color-value", "abc");
   await page.click("#message button.primary");
   await page.waitForFunction(() => /nombre ou une date/.test(document.querySelector(".form-error")?.textContent));
@@ -1518,6 +1521,22 @@ await test("fichiers glissés sur la fenêtre", async (page, t) => {
   await page.evaluate(() => window.__files.set("/moi/Reçu.calc", [...window.__files.values()][0]));
   await drag("drop", [600, 400], "/moi/Reçu.calc");
   await page.waitForFunction(() => document.querySelector("#file-name").textContent === "Reçu");
+});
+
+await test("fichier glissé sur un Mac : la barre de titre ne compte pas", async (page) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "platform", { get: () => "MacIntel" });
+    Object.defineProperty(window, "outerHeight", { get: () => innerHeight + 28 });
+  });
+  await page.reload();
+  await page.waitForSelector(".tab-row.active");
+  await withTables(page, tools(page));
+  await page.click(".tv-add");
+  await column(page, "Devis", "fichiers");
+  const box = await cell(page, 1, 4).boundingBox();
+  await page.evaluate(([x, y]) => window.__drag("over", x, y, []), [box.x + 10, box.y + box.height - 2 + 28]);
+  const mark = await page.locator(".drop-mark").boundingBox();
+  assert.ok(Math.abs(mark.y + mark.height / 2 - box.y - box.height / 2) < 2);
 });
 
 await test("table : choix, date et case", async (page, t) => {

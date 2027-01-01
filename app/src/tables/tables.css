@@ -654,7 +654,8 @@ body.table-on .toolbar > :not([data-action="undo"], [data-action="redo"]) {
   flex: 1;
   flex-direction: column;
   min-width: 0;
-  overflow: auto;
+  /* Toujours là : WebKit ne resserre pas la grille quand elle apparaît après coup. */
+  overflow: auto scroll;
   padding: 12px 16px 16px;
   outline: 0;
 }

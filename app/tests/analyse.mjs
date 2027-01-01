@@ -164,6 +164,14 @@ test("comparer deux versions", (book) => {
   group(book, () => book.insertRows(0, 1, 1));
   assert.deepEqual(changes(), ["Feuil1 | 1 ligne ajoutée (1)"]);
   step(book, false);
+  // Écrire plus bas laisse des lignes vides, qui ne comptent pas.
+  book.setUserInput(0, 8, 2, "=A2*3");
+  assert.deepEqual(changes(), ["Feuil1 | 1 ligne ajoutée (8)"]);
+  book.setUserInput(0, 5, 1, "b");
+  assert.deepEqual(changes(), ["Feuil1 | 2 lignes ajoutées, entre 5 et 8"]);
+  step(book, false);
+  step(book, false);
+  assert.deepEqual(changes(), []);
   book.setUserInput(0, 3, 1, "=A2+2");
   assert.deepEqual(changes(), ["Feuil1 | A3 : « =A2*2 » → « =A2+2 »"]);
   book.setUserInput(0, 2, 1, "3");

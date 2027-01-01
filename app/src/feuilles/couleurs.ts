@@ -94,7 +94,7 @@ export async function askRule(ask: Ask, book: Workbook, sheet: number, start: Ru
     <label><span>Selon</span><select id="color-column"></select></label>
     <div class="color-when">
       <label><span>Condition</span><select id="color-condition"></select></label>
-      <label class="color-value"><span>Valeur</span><input type="text" id="color-value" list="color-known" autocomplete="off" /></label>
+      <label class="color-value"><span>Valeur</span><input type="text" id="color-value" autocomplete="off" /></label>
       <label class="color-value"><span>et</span><input type="text" id="color-value-2" autocomplete="off" /></label>
     </div>
     <datalist id="color-known"></datalist>
@@ -109,6 +109,10 @@ export async function askRule(ask: Ask, book: Workbook, sheet: number, start: Ru
   const column = get<HTMLSelectElement>("color-column");
   const condition = get<HTMLSelectElement>("color-condition");
   const inputs = [get<HTMLInputElement>("color-value"), get<HTMLInputElement>("color-value-2")];
+  // Sur Mac, les suggestions s'ouvrent dès que le champ est actif et cachent les
+  // couleurs : elles attendent qu'on y écrive ou qu'on y clique.
+  for (const type of ["keydown", "mousedown"]) inputs[0].addEventListener(type, () => inputs[0].setAttribute("list", "color-known"));
+  inputs[0].addEventListener("blur", () => inputs[0].removeAttribute("list"));
   const looks = form.querySelector<HTMLElement>(".color-looks")!;
   const error = form.querySelector<HTMLElement>(".form-error")!;
   const { effect } = start;

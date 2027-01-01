@@ -52,6 +52,8 @@ function read(book: Workbook, sheet: number): Content {
       lines[r - 1].typed[c - 1] = book.getCellContent(sheet, r, c);
     }
   }
+  // Une cellule effacée compte encore comme remplie pour le moteur.
+  while (lines.length && !lines[lines.length - 1].typed.some(Boolean)) lines.pop();
   return { table: null, columns: Array.from({ length: width }, (_, i) => columnName(i + 1)), lines };
 }
 
@@ -80,9 +82,14 @@ function compareSheets(before: Workbook, a: number, after: Workbook, b: number):
   while (end < oldSigns.length - top && end < newSigns.length - top && oldSigns[oldSigns.length - 1 - end] === newSigns[newSigns.length - 1 - end]) end++;
   const [gone, come] = [old.lines.slice(top, old.lines.length - end), now.lines.slice(top, now.lines.length - end)];
   const place = (content: Content, book: Workbook, line: Line) => (content.table ? `« ${rowTitle(book, content.table, line.row) || `ligne ${line.row - 1}`} »` : "");
-  const listed = (content: Content, book: Workbook, lines: Line[], word: string) => {
+  const listed = (content: Content, book: Workbook, all: Line[], word: string) => {
+    // Écrire sous un tableau laisse des lignes vides entre les deux : elles ne comptent pas.
+    const filled = content.table ? all : all.filter((l) => l.typed.some(Boolean));
+    const lines = filled.length ? filled : all;
+    const [first, last] = [lines[0]?.row, lines[lines.length - 1]?.row];
+    const where = lines.length < 2 ? ` (${first})` : last - first < lines.length ? `, de ${first} à ${last}` : `, entre ${first} et ${last}`;
     if (content.table && lines.length <= 5) for (const line of lines) found.push(`Ligne ${place(content, book, line)} ${word}`);
-    else if (lines.length) found.push(`${rows(lines.length)} ${word}${lines.length > 1 ? "s" : ""}${content.table ? "" : lines.length > 1 ? `, de ${lines[0].row} à ${lines[lines.length - 1].row}` : ` (${lines[0].row})`}`);
+    else if (lines.length) found.push(`${rows(lines.length)} ${word}${lines.length > 1 ? "s" : ""}${content.table ? "" : where}`);
   };
   const cells = (from: Line[], to: Line[], field: "shown" | "typed") => {
     for (const [i, line] of to.entries()) {

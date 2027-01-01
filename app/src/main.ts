@@ -1762,9 +1762,13 @@ if (failed.length) showError(`Ces classeurs n'ont pas pu être rouverts : ${fail
 // ce sont des classeurs.
 const dropMark = Object.assign(document.createElement("div"), { className: "drop-mark", hidden: true });
 document.body.append(dropMark);
-/** Seul Windows compte en pixels de l'écran. */
+/**
+ * Seul Windows compte en pixels de l'écran. Sur Mac, wry compte depuis le haut de
+ * la fenêtre, barre de titre comprise (corrigé par wry#1995 : à retirer alors).
+ */
 const dropPoint = ({ x, y }: { x: number; y: number }): [number, number] => {
-  const scale = isMac || isLinux ? 1 : devicePixelRatio;
+  if (isMac) return [x, y - Math.max(0, outerHeight - innerHeight)];
+  const scale = isLinux ? 1 : devicePixelRatio;
   return [x / scale, y / scale];
 };
 const dropTarget = (at: { x: number; y: number }) => (document.querySelector("dialog[open]") || guide.shown ? null : tableView.fileTarget(...dropPoint(at)));

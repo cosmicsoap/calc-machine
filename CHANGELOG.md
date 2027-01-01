@@ -1,3 +1,7 @@
+## 1er janvier 2027
+
+- Corrections : sur **Mac**, un fichier glissé sur une table se joint à la ligne survolée, et non à celle d'en dessous. L'**historique des versions** ne compte plus les lignes restées vides. Dans une **règle de couleur**, les suggestions ne cachent plus les couleurs à l'ouverture. Le bord droit du **calendrier** ne passe plus sous la barre de défilement.
+
 ## 31 décembre 2026
 
 - **Calendrier** : une table qui a une colonne de date peut s'afficher en calendrier, avec le **+** à côté du nom de ses vues. Faire glisser une ligne change sa date.
