@@ -112,6 +112,8 @@ export const changedOriginals = (ids: string[]) => invoke<Original[]>("originaux
 export const recopyOriginal = (id: string) => invoke<Attachment>("recopier_original", { id });
 /** `book` : chemin du classeur, au cas où l'application n'a plus sa copie. */
 export const openAttachment = (book: string, { id, nom }: Attachment) => invoke<void>("ouvrir_piece", { classeur: book, id, nom });
+/** Chemin d'une copie verrouillée du fichier, à lire par l'application. */
+export const attachmentPath = (book: string, { id, nom }: Attachment) => invoke<string>("chemin_piece", { classeur: book, id, nom });
 export async function saveAttachment(book: string, { id, nom }: Attachment) {
   const path = await save({ defaultPath: nom });
   if (path) await invoke<void>("copier_piece", { classeur: book, id, chemin: path });

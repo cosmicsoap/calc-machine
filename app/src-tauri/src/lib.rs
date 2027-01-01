@@ -309,6 +309,7 @@ pub fn run() {
             origines::originaux_changes,
             origines::recopier_original,
             pieces::ouvrir_piece,
+            pieces::chemin_piece,
             pieces::copier_piece,
             renommer::renommer,
             renommer::montrer_fichier,

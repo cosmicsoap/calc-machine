@@ -481,7 +481,7 @@ await test("fichiers récents", async (page, { type, saved, k, shown, menu }) =>
 });
 
 await test("CSV : aperçu, ouverture et export", async (page, { type, saved, k, shown, menu }) => {
-  await type("A1", "contenu");
+  await type("A1", "contenu", "a", "b");
   await saved();
   await page.evaluate(() => {
     window.__files.set("/moi/prix.csv", window.__files.get("/brouillons/1.calc"));
@@ -1769,6 +1769,53 @@ await test("fichier joint : l'original a changé", async (page, t) => {
   await page.locator(".tv-value .tv-changed").click();
   await page.click("#message button.primary");
   await page.waitForFunction(() => !document.querySelector(".tv-changed"));
+});
+
+await test("un classeur ou un CSV joint s'ouvre ici, en consultation", async (page, { type, go, k, menu, content, saved, at }) => {
+  await type("A1", "contenu", "a", "b");
+  await saved();
+  await page.evaluate(() => {
+    window.__files.set("/cache/prix.csv", [...window.__files.values()][0]);
+    window.__dialog = ["/moi/prix.csv"];
+  });
+  await go("B1");
+  await menu("Insertion", "Joindre un fichier…");
+  await page.waitForTimeout(100);
+  await saved();
+  const before = await page.evaluate(() => window.__files.size);
+  const open = async () => {
+    const [x, y] = await at(2, 1);
+    await page.mouse.click(x + 35, y);
+    await page.waitForFunction(() => document.querySelector("#file-name").textContent === "prix");
+  };
+  await open();
+  assert.match(await page.textContent("#save-status"), /consultation/);
+  assert.equal(await content("A1"), "contenu");
+  await k.press("Escape");
+  await go("A1");
+  await k.type("x");
+  await page.locator("#message-title", { hasText: "consultation" }).waitFor();
+  await k.press("Escape");
+  assert.equal(await content("A1"), "contenu");
+  await k.press("Escape");
+  await go("A1");
+  await k.press("Delete");
+  await page.locator("#message-title", { hasText: "consultation" }).waitFor();
+  await k.press("Escape");
+  // Filtrer aide à lire : c'est permis, et rien ne s'enregistre.
+  await menu("Données", "Filtre");
+  await page.waitForTimeout(900);
+  assert.equal(await page.locator("dialog[open]").count(), 0);
+  assert.equal(await page.evaluate(() => window.__files.size), before);
+  await k.press("Control+w");
+  await page.waitForFunction(() => document.querySelector("#file-name").textContent !== "prix");
+  // Une copie enregistrée se modifie.
+  await open();
+  await page.evaluate(() => (window.__dialog = "/moi/Mes prix.calc"));
+  await k.press("Control+s");
+  await page.waitForFunction(() => document.querySelector("#file-name").textContent === "Mes prix");
+  await type("A1", "changé");
+  assert.equal(await content("A1"), "changé");
 });
 
 await test("fichiers glissés sur la fenêtre", async (page, t) => {

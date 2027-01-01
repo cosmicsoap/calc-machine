@@ -35,6 +35,20 @@ pub fn ouvrir_piece(
     nom: String,
 ) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
+    let chemin = chemin_piece(app.clone(), classeur, id, nom)?;
+    app.opener()
+        .open_path(chemin, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+/// Prépare une copie verrouillée du fichier, et renvoie son chemin.
+#[tauri::command(async)]
+pub fn chemin_piece(
+    app: AppHandle,
+    classeur: String,
+    id: String,
+    nom: String,
+) -> Result<String, String> {
     let contenu = lire(&app, &classeur, &id)?;
     let dossier = app
         .path()
@@ -42,9 +56,7 @@ pub fn ouvrir_piece(
         .map_err(|e| e.to_string())?
         .join("pieces");
     let chemin = pieces::preparer(&dossier, &id, &nom, &contenu).map_err(|e| e.to_string())?;
-    app.opener()
-        .open_path(chemin.to_string_lossy(), None::<&str>)
-        .map_err(|e| e.to_string())
+    Ok(chemin.to_string_lossy().into_owned())
 }
 
 /// Copie le fichier à l'endroit choisi.

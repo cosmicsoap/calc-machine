@@ -55,6 +55,8 @@ export interface GridEvents {
   onSelect: () => void;
   /** Contenu, mise en forme ou tailles modifiés. */
   onChange: () => void;
+  /** Faux, avec une explication, si le classeur ne se modifie pas. */
+  mayChange: () => boolean;
   onEdit: () => void;
   /** Clic sur la flèche d'une liste déroulante. */
   onList: () => void;
@@ -111,7 +113,7 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
 
   constructor(
     readonly scroller: HTMLElement,
-    private readonly events: GridEvents,
+    readonly events: GridEvents,
   ) {
     super();
     this.canvas = document.createElement("canvas");
@@ -848,7 +850,7 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
   private resize(column: boolean, index: number, size: number) {
     const s = this.selection;
     const sheet = this.sheet;
-    this.change(() => {
+    this.adjust(() => {
       if (column) {
         const all = s.r1 === 1 && s.r2 === LAST_ROW && index >= s.c1 && index <= s.c2;
         this.book.setColumnsWidth(sheet, all ? s.c1 : index, all ? s.c2 : index, size);
@@ -904,6 +906,11 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
   /** Modifie le classeur, puis relit et redessine la feuille. `changed` : faux
       si l'action n'a finalement rien modifié. */
   change(action: () => void, changed = () => true) {
+    if (this.events.mayChange()) this.adjust(action, changed);
+  }
+
+  /** Comme `change`, pour ce qui aide à lire : permis même en consultation. */
+  adjust(action: () => void, changed = () => true) {
     this.run(() => tagged(this.book, action), changed);
   }
 
@@ -934,7 +941,7 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
     const from = inside ? s.c1 : index!;
     const to = Math.min(inside ? s.c2 : index!, this.lastColumn);
     const sheet = this.sheet;
-    this.change(() => {
+    this.adjust(() => {
       for (let c = from; c <= to; c++) {
         let width = 0;
         // Les 2 000 premières lignes remplies suffisent à choisir une largeur.
@@ -989,7 +996,7 @@ export class Grid extends Painter<CanvasRenderingContext2D> {
     const from = inside ? s.r1 : index!;
     const to = Math.min(inside ? s.r2 : index!, this.lastRow);
     const sheet = this.sheet;
-    this.change(() => {
+    this.adjust(() => {
       for (let row = from; row <= to; row++) {
         let height = grow ? this.rows.sizeOf(row) : 25;
         for (const c of this.book.getColumnsWithData(sheet, row)) {

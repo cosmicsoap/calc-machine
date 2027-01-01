@@ -84,6 +84,8 @@
         case "recopier_original":
           window.__changed.delete(args.id);
           return { id: `pj-${"f".repeat(64)}`, nom: "devis.pdf" };
+        case "chemin_piece":
+          return `/cache/${args.nom}`;
         case "ouvrir_piece":
           window.__piece = args;
           return;

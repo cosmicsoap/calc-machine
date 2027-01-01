@@ -119,6 +119,7 @@ export class Editor {
 
   /** Ouvre la cellule. `text` : remplace le contenu (sinon, on le modifie). */
   open(text?: string, inBar = false) {
+    if (!this.editing && !this.grid.events.mayChange()) return this.grid.events.onSelect();
     if (!this.editing) {
       const { row, column } = this.grid.cursor;
       this.row = row;

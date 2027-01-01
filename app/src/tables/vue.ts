@@ -56,6 +56,7 @@ interface Host {
   book: () => Workbook;
   /** Modifie le classeur, et affiche l'erreur s'il y en a une. */
   change: (action: () => void) => void;
+  mayChange: () => boolean;
   /** Affiche une autre feuille. */
   show: (sheet: number) => void;
   ask: Ask;
@@ -351,7 +352,7 @@ export class TableView {
   private edit(text?: string, typed = false) {
     const column = this.columns[this.cursor.column];
     const line = this.lines[this.cursor.line];
-    if (!column || !line || line.kind === "group") return;
+    if (!column || !line || line.kind === "group" || !this.host.mayChange()) return;
     if (column.formula) return void (typed || this.editColumn(column));
     const row = line.kind === "row" ? line.row : null;
     if (column.type === "case") return typed ? undefined : this.toggle();

@@ -85,6 +85,18 @@ const book = () => docs.activeDoc().workbook;
 // --- Grille, saisie, panneau ----------------------------------------------------------
 
 const guide: Guide = new Guide(() => renderDocs());
+/** Un fichier joint ouvert en consultation ne se modifie pas : l'explique. */
+function mayChange() {
+  const doc = docs.activeDoc();
+  if (!doc.viewing) return true;
+  if (!document.querySelector("dialog[open]")) {
+    void ask("Fichier en consultation", `« ${doc.from} » est un fichier joint : ce que vous y changeriez n'irait ni dans votre classeur, ni dans l'original. Pour travailler dessus, enregistrez-en une copie.`, [
+      ["", "Fermer"],
+      ["copy", "Enregistrer une copie…"],
+    ]).then((answer) => answer === "copy" && saveAs());
+  }
+  return false;
+}
 const grid: Grid = new Grid($("grid"), {
   onSelect: () => {
     editor.update();
@@ -97,6 +109,7 @@ const grid: Grid = new Grid($("grid"), {
     updateToolbar();
     finder.update();
   },
+  mayChange,
   onEdit: () => editor.open(),
   onList: () => editor.toggleList(),
   onFilter: (column) => openFilter(column),
@@ -129,7 +142,18 @@ const editor: Editor = new Editor(grid, $("formula"), $("name-box"), book, (text
 editor.names = { of: (range) => nameOf(readNames(book()), grid.sheet, range), go: fromNameBox };
 const noteTip = new NoteTip(grid);
 const linkTip = new LinkTip(grid, { open: followLink, edit: (link) => void editLink(link), remove: removeLink });
-const consult = (file: files.Attachment) => void files.openAttachment(docs.activeDoc().path, file).catch(showError);
+/** Ouvre un fichier joint : dans un onglet si c'est un classeur ou un CSV, sinon
+    avec le logiciel habituel. */
+const consult = (file: files.Attachment) => void (isSheetFile(file.nom) ? view(file) : files.openAttachment(docs.activeDoc().path, file)).catch(showError);
+const isSheetFile = (name: string) => /\.(calc|xlsx|xlsm|csv|tsv)$/i.test(name);
+async function view(file: files.Attachment) {
+  if (!editor.commit()) return;
+  const { imported, lost } = await docs.view(file, await files.attachmentPath(docs.activeDoc().path, file));
+  guide.hide();
+  refresh();
+  if (imported) widenAll();
+  if (lost.length) await ask("Fichier ouvert en consultation", `Ces éléments ne s'affichent pas ici : ${lost.join(", ")}. Le fichier joint les garde.`, [["", "OK"]]);
+}
 const saveCopy = (file: files.Attachment) => void files.saveAttachment(docs.activeDoc().path, file).catch(showError);
 const jointTip = new JointTip(grid, {
   open: consult,
@@ -140,6 +164,7 @@ const jointTip = new JointTip(grid, {
 const panel = new SheetPanel($("sheet-list"), {
   book,
   leave: () => editor.commit(),
+  mayChange,
   onShow: () => refresh(),
   onChange: () => docs.changed(),
   onError: showError,
@@ -181,6 +206,7 @@ async function renewCopy({ id, nom }: files.Attachment): Promise<string | null> 
 const tableView: TableView = new TableView($("table-view"), {
   book,
   change: (action) => grid.change(action),
+  mayChange,
   show: (sheet) => {
     book().setSelectedSheet(sheet);
     refresh();
@@ -615,6 +641,8 @@ function renderDocs() {
         ? updateStatus
       : active.state === "saving"
         ? "Enregistrement…"
+        : active.viewing
+          ? "Fichier joint, en consultation seule"
         : active.draft
           ? active.version
             ? `${active.from ? `Copie de « ${active.from} » · ` : ""}Brouillon conservé sur cet ordinateur`
@@ -1360,14 +1388,14 @@ async function openSort() {
 /** Pose les boutons de filtre sur le tableau, ou les retire. */
 function toggleFilter() {
   const { sheet } = grid;
-  if (grid.filter) return grid.change(() => book().deleteAutoFilter(sheet));
+  if (grid.filter) return grid.adjust(() => book().deleteAutoFilter(sheet));
   const range = tableRange(book(), sheet, grid.selection, grid.cursor);
   const text = (row: number, column: number) => book().getFormattedCellValue(sheet, row, column).trim();
   const columns = Array.from({ length: range.c2 - range.c1 + 1 }, (_, i) => range.c1 + i);
   // La cellule active peut être juste sous le tableau.
   while (range.r2 > range.r1 && columns.every((c) => !text(range.r2, c))) range.r2--;
   if (range.r2 <= range.r1) return showError("Placez-vous dans un tableau : une ligne de titres, puis des données.");
-  grid.change(() =>
+  grid.adjust(() =>
     group(book(), () => {
       writeFilter(book(), sheet, range);
       grid.widenTitles(range);
@@ -1378,7 +1406,7 @@ function toggleFilter() {
 /** Applique les critères en place, ou aucun, aux données actuelles. */
 function refilter(clear = false) {
   const f = readFilter(book(), grid.sheet);
-  if (f) grid.change(() => writeFilter(book(), grid.sheet, grownRange(book(), grid.sheet, f), clear ? undefined : f.columns));
+  if (f) grid.adjust(() => writeFilter(book(), grid.sheet, grownRange(book(), grid.sheet, f), clear ? undefined : f.columns));
 }
 
 function openFilter(column: number) {
@@ -1394,7 +1422,7 @@ function openFilter(column: number) {
       const columns = new Map(f.columns);
       if (filter) columns.set(column, filter);
       else columns.delete(column);
-      grid.change(() => writeFilter(book(), sheet, grownRange(book(), sheet, f), columns));
+      grid.adjust(() => writeFilter(book(), sheet, grownRange(book(), sheet, f), columns));
       editor.focus();
     },
   });
@@ -1468,7 +1496,7 @@ async function toTable() {
 }
 
 const freeze = (rows: number, columns: number) =>
-  grid.change(() => {
+  grid.adjust(() => {
     book().setFrozenRowsCount(grid.sheet, rows);
     book().setFrozenColumnsCount(grid.sheet, columns);
   });

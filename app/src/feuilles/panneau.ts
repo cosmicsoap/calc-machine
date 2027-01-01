@@ -11,6 +11,7 @@ interface PanelEvents {
   book: () => Workbook;
   /** Valide la saisie en cours. Faux : ne pas changer de feuille. */
   leave: () => boolean;
+  mayChange: () => boolean;
   /** Feuille affichée changée. */
   onShow: () => void;
   /** Liste, nom ou contenu des feuilles modifié. */
@@ -106,7 +107,7 @@ export class SheetPanel {
   }
 
   private change(action: (book: Workbook) => void) {
-    if (!this.events.leave()) return;
+    if (!this.events.leave() || !this.events.mayChange()) return;
     try {
       action(this.events.book());
       this.events.onChange();

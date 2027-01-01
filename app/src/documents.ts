@@ -17,6 +17,8 @@ export interface Doc {
   draft: boolean;
   /** Nom du fichier Excel ou CSV dont ce brouillon est la copie. */
   from: string;
+  /** Fichier joint affiché en consultation, jamais enregistré. Vide sinon. */
+  viewing: string;
   workbook: Workbook;
   zoom: number;
   state: "saved" | "saving" | "error";
@@ -48,6 +50,7 @@ function add(name: string, path: string, draft: boolean, workbook: Workbook, fro
     path,
     draft,
     from,
+    viewing: "",
     workbook,
     zoom: 1,
     state: "saved",
@@ -99,6 +102,20 @@ export async function openPath(path: string, csv?: files.CsvOptions): Promise<{ 
   return { doc, imported, lost };
 }
 
+/** Affiche un fichier joint dans un onglet, sans rien enregistrer. */
+export async function view({ id, nom }: files.Attachment, path: string) {
+  const already = docs.find((d) => d.viewing === id);
+  if (already) {
+    activate(already);
+    return { imported: false, lost: [] };
+  }
+  const { imported, lost, bytes } = await files.read(path, files.isCsv(path) ? {} : undefined);
+  const doc = add(files.baseName(nom), "", true, readWorkbook(bytes), nom);
+  doc.viewing = id;
+  activate(doc);
+  return { imported, lost };
+}
+
 /** Ouvre une copie de `path` comme un nouveau classeur, à enregistrer ailleurs. */
 export async function openCopy(path: string, name: string) {
   const { bytes } = await files.read(path);
@@ -131,6 +148,10 @@ export function clearHistory(doc: Doc = active) {
 /** À appeler après chaque modification d'un classeur. */
 export function changed(doc: Doc = active) {
   doc.version++;
+  if (doc.viewing) {
+    doc.savedVersion = doc.version;
+    return notify();
+  }
   doc.state = "saving";
   clearTimeout(doc.timer);
   doc.timer = window.setTimeout(() => void save(doc), DELAY);
@@ -170,7 +191,7 @@ export async function saveAs(doc: Doc, path: string) {
   const version = doc.version;
   const backupError = (await files.write(path, doc.workbook.toBytes(), backupsFolder())) ?? "";
   const draft = doc.draft ? doc.path : "";
-  Object.assign(doc, { backupError, path, draft: false, from: "", name: files.baseName(path), savedVersion: version, state: "saved" });
+  Object.assign(doc, { backupError, path, draft: false, from: "", viewing: "", name: files.baseName(path), savedVersion: version, state: "saved" });
   addRecent(path);
   remember();
   notify();
@@ -223,7 +244,7 @@ export async function closeDoc(doc: Doc, discard: boolean) {
   notify();
 }
 
-export const canCloseSilently = (doc: Doc) => !doc.draft || doc.version === 0;
+export const canCloseSilently = (doc: Doc) => !doc.draft || doc.version === 0 || !!doc.viewing;
 
 function remember() {
   const list = docs.filter((d) => d.path).map(({ path, name, draft, from }) => ({ path, name, draft, from }));

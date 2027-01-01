@@ -1,5 +1,6 @@
 ## 1er janvier 2027
 
+- Un **fichier joint** CSV, Excel ou .calc s'ouvre dans Calc machine, dans un onglet en consultation seule, et non avec un autre logiciel.
 - **Styles** : **Format > Styles** donne à des cellules, des lignes ou des colonnes une mise en forme qui porte un nom, comme Titre, Total ou Montant. La modifier change toutes les cellules qui l'ont.
 - **Fichier > Imprimer…** (⌘P) imprime directement, avec les mêmes réglages que l'export en PDF, qui passe à ⇧⌘P.
 - **Fichier > Renommer…**, ou un clic sur le nom du classeur, renomme son fichier et garde ses versions. **Afficher dans le Finder** ouvre son dossier.
