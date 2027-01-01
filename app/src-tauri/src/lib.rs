@@ -6,6 +6,7 @@
 
 mod brouillons;
 mod csv;
+mod fenetre;
 mod pdf;
 mod pieces;
 mod sauvegardes;
@@ -292,6 +293,7 @@ pub fn run() {
             ouvrir_lien,
             ouvrir_adresse,
             systeme,
+            fenetre::barre_de_titre,
             brouillons::nouveau_brouillon,
             brouillons::retirer_brouillon,
             brouillons::fichier_present,

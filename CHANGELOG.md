@@ -1,5 +1,6 @@
 ## 1er janvier 2027
 
+- Sur **Mac**, un fichier glissé sur une table se joint bien à la ligne survolée : la correction précédente ne suffisait pas.
 - **Fichier > Fichiers récents** liste les derniers fichiers ouverts, avec leur dossier.
 - **Fichiers joints** : un clic sur le nom d'un fichier l'ouvre, et une case vide propose **+ Joindre** au survol. Le clic droit permet d'en ajouter ou d'en retirer.
 - **Excel** : l'export dit ce que le fichier ne garde pas, et un classeur ouvert depuis un fichier Excel ou CSV affiche le nom de ce fichier à côté de son titre.

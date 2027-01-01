@@ -94,6 +94,8 @@
         case "retirer_brouillon":
           files.delete(args.chemin);
           return;
+        case "barre_de_titre":
+          return window.__titleBar ?? 0;
         case "fichier_present":
           return files.has(args.chemin);
         case "plugin:dialog|open":

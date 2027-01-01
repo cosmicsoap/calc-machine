@@ -1793,12 +1793,16 @@ if (failed.length) showError(`Ces classeurs n'ont pas pu être rouverts : ${fail
 // ce sont des classeurs.
 const dropMark = Object.assign(document.createElement("div"), { className: "drop-mark", hidden: true });
 document.body.append(dropMark);
-/**
- * Seul Windows compte en pixels de l'écran. Sur Mac, wry compte depuis le haut de
- * la fenêtre, barre de titre comprise (corrigé par wry#1995 : à retirer alors).
- */
+// Sur Mac, la position d'un fichier glissé compte la barre de titre. Sa hauteur
+// change en plein écran : elle est relue à chaque fichier qui arrive.
+let titleBar = 0;
+const measureTitleBar = async () => {
+  if (isMac) titleBar = await files.titleBarHeight().catch(() => 0);
+};
+void measureTitleBar();
+/** Seul Windows compte en pixels de l'écran. */
 const dropPoint = ({ x, y }: { x: number; y: number }): [number, number] => {
-  if (isMac) return [x, y - Math.max(0, outerHeight - innerHeight)];
+  if (isMac) return [x, y - titleBar];
   const scale = isLinux ? 1 : devicePixelRatio;
   return [x / scale, y / scale];
 };
@@ -1823,6 +1827,7 @@ async function dropped(paths: string[], at: { x: number; y: number }) {
 }
 
 void getCurrentWebview().onDragDropEvent(({ payload }) => {
+  if (payload.type === "enter") void measureTitleBar();
   const target = payload.type === "over" ? dropTarget(payload.position) : null;
   dropMark.hidden = !target;
   if (target) {

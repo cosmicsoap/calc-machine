@@ -1591,7 +1591,7 @@ await test("fichiers glissés sur la fenêtre", async (page, t) => {
 await test("fichier glissé sur un Mac : la barre de titre ne compte pas", async (page) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "platform", { get: () => "MacIntel" });
-    Object.defineProperty(window, "outerHeight", { get: () => innerHeight + 28 });
+    window.__titleBar = 28;
   });
   await page.reload();
   await page.waitForSelector(".tab-row.active");
