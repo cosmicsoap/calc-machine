@@ -6,6 +6,7 @@ import { shortcutLabel } from "./platform";
 export interface MenuItem {
   label?: string;
   shortcut?: string;
+  /** Avec un sous-menu : ce que fait un clic sur son titre. */
   action?: () => unknown;
   /** Affiche une coche devant le libellé. */
   checked?: boolean;
@@ -23,6 +24,8 @@ export interface MenuItem {
 
 export const SEP: MenuItem = { separator: true };
 
+/** Événement qui a ouvert le menu : il ne doit pas le refermer en remontant. */
+let opening: Event | undefined;
 let openMenu: { el: HTMLElement; root?: HTMLElement; onClose?: () => void } | null = null;
 
 export function closeMenus() {
@@ -76,6 +79,8 @@ function render(items: MenuItem[]): HTMLElement {
       const sub = render(item.submenu);
       sub.classList.add("submenu");
       wrap.append(row, sub);
+      // Cliquer sur le nom vaut le premier choix du sous-menu.
+      if (item.action) row.addEventListener("click", () => (closeMenus(), item.action!()));
       // Ouvre le sous-menu à gauche s'il dépasse de la fenêtre.
       wrap.addEventListener("mouseenter", () => {
         sub.classList.remove("left");
@@ -103,6 +108,7 @@ export function popup(
   options: { root?: HTMLElement; align?: "left" | "right"; onClose?: () => void; className?: string } = {},
 ) {
   closeMenus();
+  opening = window.event;
   const el = render(items);
   el.classList.add("popup");
   if (options.className) el.classList.add(options.className);
@@ -145,7 +151,7 @@ export function setupMenubar(bar: HTMLElement, menus: { label: string; items: ()
 }
 
 document.addEventListener("mousedown", (event) => {
-  if (!openMenu) return;
+  if (!openMenu || event === opening) return;
   const target = event.target as HTMLElement;
   if (openMenu.el.contains(target) || openMenu.root?.contains(target)) return;
   closeMenus();

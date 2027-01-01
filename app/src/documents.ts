@@ -5,6 +5,7 @@
 // disque moins d'une seconde plus tard.
 
 import * as files from "./fichiers";
+import { addRecent, recentFiles } from "./recents";
 import { backupsFolder } from "./sauvegardes";
 import { newWorkbook, readWorkbook, type Workbook } from "./moteur";
 
@@ -14,6 +15,8 @@ export interface Doc {
   /** Vide tant qu'un nouveau classeur n'a rien reçu. */
   path: string;
   draft: boolean;
+  /** Nom du fichier Excel ou CSV dont ce brouillon est la copie. */
+  from: string;
   workbook: Workbook;
   zoom: number;
   state: "saved" | "saving" | "error";
@@ -38,12 +41,13 @@ let notify = () => {};
 export const activeDoc = () => active;
 export const onDocsChange = (callback: () => void) => (notify = callback);
 
-function add(name: string, path: string, draft: boolean, workbook: Workbook): Doc {
+function add(name: string, path: string, draft: boolean, workbook: Workbook, from = ""): Doc {
   const doc: Doc = {
     id: nextId++,
     name,
     path,
     draft,
+    from,
     workbook,
     zoom: 1,
     state: "saved",
@@ -79,6 +83,7 @@ const isUntouched = (doc: Doc) => doc.draft && !doc.path && doc.version === 0;
 export async function openPath(path: string, csv?: files.CsvOptions): Promise<{ doc: Doc; imported: boolean; lost: string[] }> {
   const already = docs.find((d) => d.path === path);
   if (already) {
+    addRecent(path);
     activate(already);
     return { doc: already, imported: false, lost: [] };
   }
@@ -86,7 +91,8 @@ export async function openPath(path: string, csv?: files.CsvOptions): Promise<{ 
   const { imported, lost, bytes } = await files.read(path, csv);
   const name = files.baseName(path);
   // Excel, CSV : on travaille sur une copie, l'original n'est jamais réécrit.
-  const doc = add(name, imported ? "" : path, imported, readWorkbook(bytes));
+  const doc = add(name, imported ? "" : path, imported, readWorkbook(bytes), imported ? path.split(/[\\/]/).pop()! : "");
+  addRecent(path);
   if (blank) remove(blank);
   activate(doc);
   if (imported) changed(doc);
@@ -164,7 +170,8 @@ export async function saveAs(doc: Doc, path: string) {
   const version = doc.version;
   const backupError = (await files.write(path, doc.workbook.toBytes(), backupsFolder())) ?? "";
   const draft = doc.draft ? doc.path : "";
-  Object.assign(doc, { backupError, path, draft: false, name: files.baseName(path), savedVersion: version, state: "saved" });
+  Object.assign(doc, { backupError, path, draft: false, from: "", name: files.baseName(path), savedVersion: version, state: "saved" });
+  addRecent(path);
   remember();
   notify();
   if (doc.version !== version) changed(doc);
@@ -203,7 +210,7 @@ export async function closeDoc(doc: Doc, discard: boolean) {
 export const canCloseSilently = (doc: Doc) => !doc.draft || doc.version === 0;
 
 function remember() {
-  const list = docs.filter((d) => d.path).map(({ path, name, draft }) => ({ path, name, draft }));
+  const list = docs.filter((d) => d.path).map(({ path, name, draft, from }) => ({ path, name, draft, from }));
   try {
     localStorage.setItem(SESSION, JSON.stringify({ list, active: active?.path }));
   } catch {
@@ -214,18 +221,19 @@ function remember() {
 /** Rouvre les classeurs de la dernière fois. Renvoie ceux qui ont échoué. */
 export async function restoreSession(): Promise<string[]> {
   const failed: string[] = [];
-  let session: { list: { path: string; name: string; draft: boolean }[]; active?: string } = { list: [] };
+  let session: { list: { path: string; name: string; draft: boolean; from?: string }[]; active?: string } = { list: [] };
   try {
     session = JSON.parse(localStorage.getItem(SESSION) ?? "") ?? session;
   } catch {
     /* première ouverture */
   }
-  for (const { path, name, draft } of session.list) {
+  for (const { path, name, draft, from } of session.list) {
     try {
       if (!(await files.exists(path))) continue;
       const { bytes } = await files.read(path);
-      const doc = add(name, path, draft, readWorkbook(bytes));
+      const doc = add(name, path, draft, readWorkbook(bytes), from);
       if (draft) doc.version = doc.savedVersion = 1;
+      else if (!recentFiles().length) addRecent(path);
     } catch {
       failed.push(path);
     }

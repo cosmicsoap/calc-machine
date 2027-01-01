@@ -52,11 +52,12 @@ import {
   type Range,
   readWorkbook,
 } from "./moteur";
-import { createBoard, newBlock, saveBlock, withBoardsWritten } from "./analyse";
+import { createBoard, isBoard, newBlock, saveBlock, withBoardsWritten } from "./analyse";
 import { askBlock } from "./bord/fenetre";
 import { BoardView } from "./bord/vue";
 import { nameVersion } from "./sauvegardes";
-import { change as groupChange, tableFromRange } from "./tables";
+import { clearRecents, forgetRecent, recentFiles, splitPath } from "./recents";
+import { change as groupChange, readTables, tableFromRange } from "./tables";
 import { parseShown } from "./graphiques";
 import { askName } from "./tables/fenetres";
 import { TableView } from "./tables/vue";
@@ -342,7 +343,17 @@ async function exportExcel() {
   if (!path) return;
   try {
     await files.write(path, withBoardsWritten(doc.workbook).toBytes());
-    await ask("Fichier Excel enregistré", `Le classeur est copié dans « ${files.baseName(path)}.xlsx ».`, [["", "Fermer"]]);
+    const p = (text: string) => Object.assign(document.createElement("p"), { textContent: text });
+    const body = [p(`Le classeur est copié dans « ${files.baseName(path)}.xlsx ».`)];
+    // Rouvert ici, ce fichier n'aurait plus ses tables : mieux vaut le savoir avant.
+    const tables = readTables(doc.workbook);
+    const boards = doc.workbook.getWorksheetsProperties().some((_, i) => isBoard(doc.workbook, i));
+    if (tables.length || boards) {
+      const attached = tables.some((t) => t.columns.some((c) => c.type === "fichiers"));
+      const plain = [tables.length && "les tables", boards && "les tableaux de bord"].filter(Boolean).join(" et ");
+      body.push(p(`Dans ce fichier, ${plain} deviennent de simples feuilles${attached ? ", et les fichiers joints n'y sont que des noms" : ""}. Pour continuer à travailler, gardez votre classeur Calc machine.`));
+    }
+    await ask("Fichier Excel enregistré", body, [["", "Fermer"]]);
   } catch (error) {
     showError(error);
   }
@@ -524,7 +535,7 @@ function renderDocs() {
         ? "Enregistrement…"
         : active.draft
           ? active.version
-            ? "Brouillon conservé sur cet ordinateur"
+            ? `${active.from ? `Copie de « ${active.from} » · ` : ""}Brouillon conservé sur cet ordinateur`
             : ""
           : active.backupError
             ? "Enregistré, sans copie de sécurité"
@@ -1429,12 +1440,32 @@ function showPanel(on: boolean) {
 const noteItem = (): MenuItem => ({ label: grid.noteAt(grid.cursor.row, grid.cursor.column) ? "Modifier la note…" : "Note…", shortcut: "⇧F2", action: () => void editNote() });
 const checkboxItem = (): MenuItem => ({ label: "Cases à cocher", checked: grid.listAt(grid.cursor.row, grid.cursor.column)?.check?.kind === "case", action: toggleCheckboxes });
 
+function recentItems(): MenuItem[] {
+  const paths = recentFiles();
+  if (!paths.length) return [{ label: "Aucun fichier récent", disabled: true }];
+  return [
+    ...paths.map((path): MenuItem => {
+      const { name, folder } = splitPath(path);
+      return { label: name, detail: folder, title: path, action: () => void openRecent(path) };
+    }),
+    SEP,
+    { label: "Vider la liste", action: clearRecents },
+  ];
+}
+
+async function openRecent(path: string) {
+  if (await files.exists(path)) return openPath(path);
+  forgetRecent(path);
+  showError(`« ${splitPath(path).name} » est introuvable. Le fichier a peut-être été déplacé, renommé ou supprimé, ou son disque n'est pas branché.`);
+}
+
 const MENUS: { label: string; items: () => MenuItem[] }[] = [
   {
     label: "Fichier",
     items: () => [
       { label: "Nouveau classeur", shortcut: "⌘N", action: newDoc },
       { label: "Ouvrir…", shortcut: "⌘O", action: () => void openFile() },
+      { label: "Fichiers récents", submenu: recentItems() },
       SEP,
       { label: "Enregistrer", shortcut: "⌘S", action: () => void saveNow() },
       { label: "Enregistrer sous…", shortcut: "⇧⌘S", action: () => void saveAs() },

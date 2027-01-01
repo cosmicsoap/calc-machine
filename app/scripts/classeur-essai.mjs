@@ -2,7 +2,8 @@
 //     node scripts/classeur-essai.mjs /chemin/Essai.calc
 
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +16,23 @@ await init({ module_or_path: readFileSync(here("../node_modules/@ironcalc/wasm/w
 const server = await createServer({ root: here(".."), server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", optimizeDeps: { noDiscovery: true }, logLevel: "error" });
 const load = (path) => server.ssrLoadModule(path);
 const [{ newWorkbook }, tables, { setList }, { addChart }, { group }, analyse, couleurs, { CHECKBOX, writeCheck }, { setNote }] = await Promise.all(["/src/moteur.ts", "/src/tables.ts", "/src/listes.ts", "/src/graphiques.ts", "/src/groupe.ts", "/src/analyse.ts", "/src/couleurs.ts", "/src/regles.ts", "/src/notes.ts"].map(load));
+
+/** Un petit PDF, déjà joint à une ligne. */
+function pdf(lines) {
+  const text = `BT /F1 20 Tf 60 760 Td 30 TL ${lines.map((l) => `(${l.replace(/[()\\]/g, "\\$&")}) Tj T*`).join(" ")} ET`;
+  const objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>", `<< /Length ${text.length} >>\nstream\n${text}\nendstream`, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"];
+  let out = "%PDF-1.4\n";
+  const places = objects.map((o, i) => {
+    const at = out.length;
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+    return `${String(at).padStart(10, "0")} 00000 n \n`;
+  });
+  const end = out.length;
+  out += `xref\n0 6\n0000000000 65535 f \n${places.join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${end}\n%%EOF\n`;
+  const bytes = Buffer.from(out, "latin1");
+  return { bytes, id: `pj-${createHash("sha256").update(bytes).digest("hex")}` };
+}
+const PLAN = pdf(["Plan d'accès", "Un document d'essai, joint à la journée portes ouvertes.", "S'il s'affiche, tout va bien."]);
 
 const book = newWorkbook("Essai Calc machine");
 const letter = (c) => String.fromCharCode(64 + c);
@@ -68,7 +86,9 @@ const STEPS = [
   ["Colonne calculée", "Candidatures", "Clique sur le titre Ville, puis Modifier la colonne…", "La formule [Entreprise].[Ville] se lit dans la fenêtre."],
   ["Feuille et table", "Bilan", "Change un statut dans Candidatures, puis reviens dans Bilan.", "Les nombres et le graphique ont changé."],
   ["Liens vers plusieurs lignes", "Entretiens", "Double-clique dans la colonne Candidatures, puis choisis-en deux.", "Les deux noms s'affichent, et le total des salaires suit."],
-  ["Fichiers joints", "Entretiens", "Glisse un PDF sur une ligne, ou double-clique dans la colonne Documents pour le choisir.", "Son nom s'affiche. Double-clique encore pour l'ouvrir."],
+  ["Fichiers joints", "Entretiens", "Dans la colonne Documents, clique sur « Plan d'accès.pdf ».", "Le PDF s'ouvre dans ton lecteur habituel."],
+  ["Fichiers joints", "Entretiens", "Glisse un PDF sur une autre ligne, ou survole sa case Documents et clique sur « + Joindre ».", "Son nom s'affiche sur la bonne ligne, et un clic l'ouvre."],
+  ["Fichiers récents", "N'importe laquelle", "Fichier > Fichiers récents.", "Les derniers fichiers ouverts sont listés avec leur dossier, et un clic en rouvre un."],
   ["Importer", "Entreprises", "Données > Importer un fichier dans cette table…, avec « Entreprises à importer.csv ».", "2 lignes mises à jour et 1 ajoutée sont annoncées."],
   ["Copier une liste", "Contacts", "Tire vers le bas le petit carré de la case C25.", "Les nouvelles cases ont aussi leur flèche."],
   ["Tableau de bord", "Tableau de bord", "Change un montant dans Dépenses, puis reviens dans Tableau de bord.", "Le total, le tableau et les graphiques ont changé."],
@@ -217,6 +237,8 @@ group(book, () => {
     ],
     [["Journée portes ouvertes", "08/01/2027", "Graphiste, Mise en page", "", ""], ["Appel avec Pixel & Cie", "12/01/2027", "Intégrateur web", "", ""], ["Salon du livre", "21/01/2027", "", "", ""]],
   );
+  const talks = find("Entretiens");
+  tables.attachFiles(book, talks.sheet, id("Entretiens", "Documents"), 2, [{ id: PLAN.id, nom: "Plan d'accès.pdf" }]);
   const column = (name) => id("Candidatures", name);
   const view = (name, settings, kind) => tables.changeView(book, candidatures, tables.addView(book, candidatures, name, undefined, kind), settings);
   view("À relancer", { filters: [{ column: column("Statut"), op: "est", value: "Envoyée" }, { column: column("Relancée"), op: "decoche", value: "" }], sorts: [{ column: column("Envoyée le"), descending: false }] });
@@ -276,7 +298,9 @@ book.setSelectedSheet(0);
 book.setSelectedCell(5, 3);
 const temp = mkdtempSync(join(tmpdir(), "essai-"));
 writeFileSync(join(temp, "classeur.bin"), book.toBytes());
-execFileSync("cargo", ["run", "-q", "-p", "cm-fichier", "--example", "ranger", "--", join(temp, "classeur.bin"), target], { cwd: here("../.."), stdio: "inherit" });
+mkdirSync(join(temp, "pieces"));
+writeFileSync(join(temp, "pieces", PLAN.id), PLAN.bytes);
+execFileSync("cargo", ["run", "-q", "-p", "cm-fichier", "--example", "ranger", "--", join(temp, "classeur.bin"), target, join(temp, "pieces")], { cwd: here("../.."), stdio: "inherit" });
 rmSync(temp, { recursive: true });
 writeFileSync(
   join(dirname(target), "Entreprises à importer.csv"),

@@ -291,7 +291,46 @@ await test("ouvrir un Excel crée une copie et annonce les pertes", async (page,
   await type("A1", "changé");
   await saved();
   assert.ok(await page.evaluate(() => window.__files.get("/moi/Ventes.xlsx") === window.__before));
-  assert.match(await page.textContent("#save-status"), /Brouillon/);
+  assert.match(await page.textContent("#save-status"), /^Copie de « Ventes\.xlsx » · Brouillon/);
+});
+
+await test("fichiers récents", async (page, { type, saved, k, shown, menu }) => {
+  const recents = async () => {
+    await menu("Fichier");
+    await page.locator(".menu-item", { hasText: "Fichiers récents" }).hover();
+  };
+  await recents();
+  assert.ok(await page.locator(".menu-item", { hasText: "Aucun fichier récent" }).isVisible());
+  await k.press("Escape");
+  await type("A1", "un");
+  await saved();
+  await page.evaluate(() => {
+    for (const name of ["Budget.calc", "Suivi.xlsx"]) window.__files.set(`/moi/${name}`, window.__files.get("/brouillons/1.calc"));
+  });
+  for (const name of ["Budget.calc", "Suivi.xlsx"]) {
+    await page.evaluate((n) => (window.__dialog = `/moi/${n}`), name);
+    await k.press("Control+o");
+    await page.waitForFunction((n) => document.querySelector("#file-name").textContent === n, name.split(".")[0]);
+    if (name.endsWith("xlsx")) await page.click("#message button.primary");
+  }
+  await recents();
+  if (process.env.IMAGES) await page.screenshot({ path: `${process.env.IMAGES}/recents.png` });
+  assert.deepEqual(await page.locator(".submenu:visible .label").allInnerTexts(), ["Suivi.xlsx\n/moi", "Budget.calc\n/moi", "Vider la liste"]);
+  await page.locator(".submenu .menu-item", { hasText: "Budget.calc" }).click();
+  await page.waitForFunction(() => document.querySelector("#file-name").textContent === "Budget");
+  assert.equal(await shown("A1"), "un");
+  // Un fichier disparu le dit et sort de la liste.
+  await page.evaluate(() => window.__files.delete("/moi/Suivi.xlsx"));
+  await recents();
+  await page.locator(".submenu .menu-item", { hasText: "Suivi.xlsx" }).click();
+  await page.waitForSelector("#message[open]");
+  assert.match(await page.textContent("#message-body"), /Suivi\.xlsx.*introuvable/);
+  await k.press("Escape");
+  await recents();
+  assert.equal(await page.locator(".submenu:visible .menu-item").count(), 2);
+  await page.locator(".submenu .menu-item", { hasText: "Vider la liste" }).click();
+  await recents();
+  assert.ok(await page.locator(".menu-item", { hasText: "Aucun fichier récent" }).isVisible());
 });
 
 await test("CSV : aperçu, ouverture et export", async (page, { type, saved, k, shown, menu }) => {
@@ -1470,6 +1509,32 @@ await test("table : fichiers joints", async (page, t) => {
   await cell(page, 1, 4).dblclick();
   await page.waitForSelector(".tv-file");
   assert.deepEqual(await page.locator(".tv-file").allTextContents(), ["devis.pdf", "été.png"]);
+  // Un clic sur le nom l'ouvre, un double-clic aussi, une seule fois.
+  await page.evaluate(() => (window.__piece = null));
+  await page.locator(".tv-file").first().click();
+  assert.equal(await page.evaluate(() => window.__piece?.nom), "devis.pdf");
+  await page.evaluate(() => (window.__piece = null));
+  await page.locator(".tv-file").last().dblclick();
+  assert.equal(await page.evaluate(() => window.__piece?.nom), "été.png");
+  assert.equal(await page.locator(".menu-item:visible").count(), 0);
+  await page.evaluate(() => (window.__dialog = "/moi/Copie"));
+  await menu("Fichier", "Exporter en Excel (.xlsx)…");
+  await page.waitForFunction(() => /Fichier Excel enregistré/.test(document.querySelector("#message-title").textContent));
+  assert.match(await page.textContent("#message-body"), /les tables deviennent de simples feuilles, et les fichiers joints n'y sont que des noms/);
+  await k.press("Escape");
+  await page.locator(".tv-file").first().click({ button: "right" });
+  await page.locator(".menu-item:visible", { hasText: "Joindre des fichiers…" }).waitFor();
+  await k.press("Escape");
+  // Un double-clic à côté du nom ouvre le menu, comme un clic dans la fiche.
+  const box = await cell(page, 1, 4).boundingBox();
+  await page.mouse.dblclick(box.x + 4, box.y + box.height - 3);
+  await page.locator(".menu-item:visible", { hasText: "devis.pdf" }).waitFor();
+  await k.press("Escape");
+  await page.evaluate(() => (window.__piece = null));
+  await k.press("Enter");
+  await page.locator(".menu-item", { hasText: "devis.pdf" }).click();
+  assert.equal(await page.evaluate(() => window.__piece?.nom), "devis.pdf");
+  await page.evaluate(() => (window.__piece = null));
   await k.press("Enter");
   await page.locator(".menu-item", { hasText: "devis.pdf" }).hover();
   if (process.env.IMAGES) await page.screenshot({ path: `${process.env.IMAGES}/fichiers.png` });

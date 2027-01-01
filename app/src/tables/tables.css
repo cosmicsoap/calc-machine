@@ -322,6 +322,31 @@ body.table-on .toolbar > :not([data-action="undo"], [data-action="redo"]) {
   color: var(--ink);
 }
 
+.tv-cell .tv-file:not(.invalid),
+.tv-value .tv-file:not(.invalid) {
+  cursor: pointer;
+}
+
+.tv-cell .tv-file:not(.invalid):hover,
+.tv-value .tv-file:not(.invalid):hover {
+  border-color: var(--link);
+  color: var(--link);
+  text-decoration: underline;
+}
+
+.tv-join {
+  display: none;
+  color: var(--link);
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tv-row:hover .tv-join,
+.tv-value .tv-join {
+  display: inline;
+}
+
 .tv-cell .tv-text {
   overflow: hidden;
   text-overflow: ellipsis;

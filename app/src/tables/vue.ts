@@ -408,8 +408,22 @@ export class TableView {
     this.focus();
   }
 
-  /** Fichiers joints d'une ligne : les ouvrir, les retirer, en ajouter. */
+  /** Clic sur le nom d'un fichier joint, ou sur « + Joindre ». */
+  private pressFile(target: HTMLElement, column: Column, row: number | null) {
+    if (target.closest(".tv-join")) this.fileItems(column, row).join();
+    const name = target.closest(".tv-file")?.textContent;
+    const id = name && column.files?.[name];
+    if (id) this.host.files.open({ id, nom: name });
+  }
+
   private fileMenu(column: Column, row: number | null, anchor: HTMLElement) {
+    const { items, join } = this.fileItems(column, row);
+    if (items.length === 1) join();
+    else popup(anchor, items);
+  }
+
+  /** Fichiers joints d'une ligne : les ouvrir, les retirer, en ajouter. */
+  private fileItems(column: Column, row: number | null) {
     const { sheet, rows } = this.table!;
     const at = row ?? rows + 2;
     const names = row ? splitChoices(cellText(this.book, this.table!, column, row)) : [];
@@ -418,23 +432,25 @@ export class TableView {
       if (!files.length) return;
       this.attach(column.id, at, files);
     };
-    if (!names.length) return void join();
     const items = names.map((name): MenuItem => {
       const id = column.files?.[name];
       const remove = () => {
         this.fresh.add(at);
         this.change(() => setCells(this.book, sheet, [{ row: at, column: column.id, text: names.filter((n) => n !== name).join(", ") }]), at);
       };
+      const open = id ? () => this.host.files.open({ id, nom: name }) : undefined;
       return {
         label: name,
+        action: open,
         submenu: [
-          { label: "Ouvrir", disabled: !id, action: () => this.host.files.open({ id: id!, nom: name }) },
+          { label: "Ouvrir", disabled: !id, action: open },
           { label: "Enregistrer une copie…", disabled: !id, action: () => this.host.files.save({ id: id!, nom: name }) },
           { label: "Retirer", action: remove },
         ],
       };
     });
-    popup(anchor, [...items, SEP, { label: "Joindre des fichiers…", action: () => void join() }]);
+    const add: MenuItem = { label: "Joindre des fichiers…", action: () => void join() };
+    return { items: items.length ? [...items, SEP, add] : [add], join: () => void join() };
   }
 
   private toggle() {
@@ -616,6 +632,9 @@ export class TableView {
     this.draw();
     this.follow();
     if (e.button) return;
+    // Le double-clic sur un nom ne l'ouvre qu'une fois.
+    const file = target.closest(".tv-file:not(.invalid), .tv-join");
+    if (file && e.detail > 1) return;
     // « dblclick » se perd quand la ligne a été redessinée entre les deux clics.
     if (e.detail === 2 && !row) return this.edit();
     const drag = (m: MouseEvent) => {
@@ -627,7 +646,15 @@ export class TableView {
       this.draw();
     };
     window.addEventListener("mousemove", drag);
-    window.addEventListener("mouseup", () => window.removeEventListener("mousemove", drag), { once: true });
+    window.addEventListener(
+      "mouseup",
+      (up) => {
+        window.removeEventListener("mousemove", drag);
+        // Sélectionner plusieurs cases en partant d'un nom ne l'ouvre pas.
+        if (file && !e.shiftKey && Math.hypot(up.clientX - e.clientX, up.clientY - e.clientY) < 5) this.pressFile(target, this.columns[this.cursor.column], this.rowAt(this.cursor.line));
+      },
+      { once: true },
+    );
   }
 
   private within({ line, column }: Point) {
@@ -639,7 +666,9 @@ export class TableView {
     if ((e.target as HTMLElement).closest(".tv-field")) return;
     e.preventDefault();
     if ((e.target as HTMLElement).closest(".tv-head")) return;
-    this.at(e, [...this.clipboardItems(), SEP, ...this.rowItems()]);
+    const column = this.columns[this.cursor.column];
+    const files = column?.type === "fichiers" && !column.formula ? [...this.fileItems(column, this.rowAt(this.cursor.line)).items, SEP] : [];
+    this.at(e, [...files, ...this.clipboardItems(), SEP, ...this.rowItems()]);
   }
 
   private at(e: MouseEvent, items: MenuItem[]) {
@@ -1157,7 +1186,8 @@ export class TableView {
         value.addEventListener("mousedown", (e) => {
           if ((e.target as HTMLElement).closest(".tv-field")) return;
           e.preventDefault();
-          this.editInCard(column, value);
+          if (e.button === 0 && (e.target as HTMLElement).closest(".tv-file:not(.invalid)")) this.pressFile(e.target as HTMLElement, column, row);
+          else this.editInCard(column, value);
         });
         value.addEventListener("keydown", (e) => {
           if (e.target !== value) return;

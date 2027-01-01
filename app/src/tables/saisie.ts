@@ -22,6 +22,14 @@ export function chip(column: Column, value: string) {
 }
 
 /** Remplit un élément avec la valeur d'une cellule. */
+/** Nom d'un fichier joint. Un clic l'ouvre, sauf s'il n'a été qu'écrit. */
+function fileChip(column: Column, name: string) {
+  const known = !!column.files?.[name];
+  const el = element("span", known ? "tv-chip tv-file" : "tv-chip tv-file invalid", name);
+  el.title = known ? `Ouvrir « ${name} »` : "Ce nom a été écrit : aucun fichier n'est joint";
+  return el;
+}
+
 export function renderValue(el: HTMLElement, book: Workbook, table: Table, column: Column, row: number) {
   const text = cellText(book, table, column, row);
   el.classList.toggle("invalid", isInvalid(book, table, column, row));
@@ -36,7 +44,8 @@ export function renderValue(el: HTMLElement, book: Workbook, table: Table, colum
     el.replaceChildren(box);
   } else if (column.type === "choix" && text) el.replaceChildren(chip(column, text));
   else if (column.type === "choixMultiples" && text) el.replaceChildren(...splitChoices(text).map((v) => chip(column, v)));
-  else if (column.type === "fichiers" && text) el.replaceChildren(...splitChoices(text).map((name) => element("span", column.files?.[name] ? "tv-chip tv-file" : "tv-chip tv-file invalid", name)));
+  else if (column.type === "fichiers" && text) el.replaceChildren(...splitChoices(text).map((name) => fileChip(column, name)));
+  else if (column.type === "fichiers" && !column.formula) el.replaceChildren(element("span", "tv-join", "+ Joindre"));
   else if (isLink(column) && text && !el.classList.contains("invalid")) el.replaceChildren(element("span", "tv-link", text));
   else {
     el.replaceChildren(element("span", "tv-text", text));

@@ -166,7 +166,7 @@ Le type **Liens vers plusieurs lignes** en accepte autant que voulu : les partic
 
 ### Fichiers joints
 
-Une colonne de type **Fichiers joints** garde des documents avec la ligne : un contrat, une photo. Glissez un fichier sur la ligne pour le joindre. Un double-clic, ou Entrée, en ajoute aussi, les ouvre ou les retire. Ils sont copiés dans le classeur, qui grossit d'autant : 50 Mo au plus par fichier. L'export Excel ou CSV n'en garde que les noms.
+Une colonne de type **Fichiers joints** garde des documents avec la ligne : un contrat, une photo. Glissez un fichier sur la ligne pour le joindre, ou cliquez sur **+ Joindre**, qui apparaît dans une case vide au survol. Un clic sur le nom d'un fichier l'ouvre avec votre logiciel habituel. Un clic droit, ou Entrée, permet d'en ajouter d'autres, d'en enregistrer une copie ou de les retirer. Ils sont copiés dans le classeur, qui grossit d'autant : 50 Mo au plus par fichier. L'export Excel ou CSV n'en garde que les noms.
 
 ### Mettre à jour depuis un fichier
 
@@ -244,7 +244,7 @@ Les règles des fichiers Excel sont reprises, et gardées à l'export.
 
 ### Enregistrement
 
-Calc machine **enregistre tout seul**, moins d'une seconde après chaque modification. Un classeur sans nom est gardé comme brouillon sur votre ordinateur. **Fichier > Enregistrer** (⌘S) lui donne un nom et un dossier, au format **.calc**.
+Calc machine **enregistre tout seul**, moins d'une seconde après chaque modification. Un classeur sans nom est gardé comme brouillon sur votre ordinateur. **Fichier > Enregistrer** (⌘S) lui donne un nom et un dossier, au format **.calc**. **Fichier > Fichiers récents** liste les derniers fichiers ouverts, avec leur dossier.
 
 ### Historique des versions
 
@@ -262,14 +262,14 @@ Comme tout s'enregistre au fur et à mesure, Calc machine garde aussi des **vers
 
 ## Fichiers Excel
 
-**Fichier > Ouvrir…** (⌘O) ouvre aussi les fichiers **.xlsx**. Vous travaillez toujours sur une **copie** : le fichier d'origine n'est jamais modifié.
+**Fichier > Ouvrir…** (⌘O) ouvre aussi les fichiers **.xlsx**. Vous travaillez toujours sur une **copie** : le fichier d'origine n'est jamais modifié. Son nom reste affiché à côté du titre tant que la copie n'est pas enregistrée.
 
 - Les valeurs, les formules, la mise en forme, les volets figés, les filtres, les listes déroulantes, les notes et les règles de saisie simples sont repris.
 - La police la plus utilisée du fichier est remplacée par Lexend ; les autres restent.
 - Les graphiques à un seul type (colonnes, barres, courbes, aires, secteurs, anneau, points) sont repris avec les couleurs de Calc machine, et gardés à l'export. Les autres, comme les graphiques combinés, ne le sont pas.
 - Les images, les tableaux croisés et les macros ne sont pas repris. Si le fichier en contient, Calc machine vous le dit à l'ouverture.
 
-**Fichier > Exporter en Excel** crée un nouveau fichier .xlsx.
+**Fichier > Exporter en Excel** crée un nouveau fichier .xlsx. Les tables et les tableaux de bord y deviennent de simples feuilles, et les fichiers joints n'y sont que des noms : gardez votre classeur .calc pour continuer à travailler.
 
 ## Fichiers CSV
 
